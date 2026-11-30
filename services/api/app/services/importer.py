@@ -1,0 +1,150 @@
+"""Import job: fetch games, process them and store them in batches, updating progress as it goes."""
+
+import logging
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..models import Game, Player
+from . import chesscom, lichess
+from .handles import parse_handle
+from .insights import rebuild_insights
+from .processing import SkipGame, process_lichess_game
+
+log = logging.getLogger(__name__)
+BATCH = 50
+
+
+FETCHERS = {"lichess": lichess.iter_user_games, "chesscom": chesscom.iter_user_games}
+
+
+def find_player(session: Session, handle: str) -> Player | None:
+    platform, name = parse_handle(handle)
+    return session.scalar(select(Player).where(Player.platform == platform, Player.username == name.lower()))
+
+
+def get_or_create_player(session: Session, handle: str) -> Player:
+    platform, name = parse_handle(handle)
+    player = find_player(session, handle)
+    if player is None:
+        player = Player(platform=platform, username=name.lower(), display_name=name)
+        session.add(player)
+        session.commit()
+    return player
+
+
+def import_games(
+    session: Session,
+    player: Player,
+    games: Iterable[dict[str, Any]],
+) -> tuple[int, int]:
+    """Store games for `player`. Returns (stored, skipped). Re-importing a game is a no-op."""
+    existing = set(session.scalars(select(Game.source_id).where(Game.player_id == player.id)))
+    stored = skipped = 0
+    newest_ms = player.latest_game_ms or 0
+    pending = 0
+    for raw in games:
+        newest_ms = max(newest_ms, raw.get("endTime") or raw.get("createdAt") or 0)
+        if raw.get("id") in existing:
+            skipped += 1
+            continue
+        try:
+            pg = process_lichess_game(raw, player.username, settings.opening_exit_ply)
+        except SkipGame as exc:
+            log.debug("skip %s: %s", raw.get("id"), exc)
+            skipped += 1
+            continue
+        pg.game.player_id = player.id
+        pg.game.moves = pg.moves
+        session.add(pg.game)
+        existing.add(pg.game.source_id)
+        stored += 1
+        pending += 1
+        if pending >= BATCH:
+            player.import_done += pending
+            player.import_skipped = skipped
+            session.commit()
+            pending = 0
+    player.import_done += pending
+    player.import_skipped = skipped
+    player.latest_game_ms = newest_ms or None
+    session.commit()
+    return stored, skipped
+
+
+def run_import(
+    session_factory: Callable[[], Session],
+    username: str,
+    max_games: int | None = None,
+    perf_types: list[str] | None = None,
+    fetch: Callable[..., Iterable[dict[str, Any]]] | None = None,
+) -> None:
+    """Background job entry point. Incremental: only games newer than the last import are fetched."""
+    session = session_factory()
+    try:
+        player = get_or_create_player(session, username)
+        player.import_status = "running"
+        player.import_error = None
+        player.import_done = 0
+        player.import_skipped = 0
+        session.commit()
+        fetch = fetch or FETCHERS[player.platform]
+        games = fetch(
+            player.username,
+            max_games=max_games or settings.default_max_games,
+            since_ms=player.latest_game_ms,
+            perf_types=perf_types,
+        )
+        import_games(session, player, games)
+        rebuild_insights(session, player)
+        player.import_status = "done"
+        player.last_synced_at = datetime.now(UTC).replace(tzinfo=None)
+        session.commit()
+        _refresh_twin(session, player)
+    except Exception as exc:  # report any failure on the player row for the app to show
+        session.rollback()
+        log.exception("import failed for %s", username)
+        player = get_or_create_player(session, username)
+        player.import_status = "error"
+        player.import_error = str(exc)[:500]
+        session.commit()
+    finally:
+        session.close()
+
+
+def _refresh_twin(session: Session, player: Player) -> None:
+    """Keep the player's Chess twin up to date with their games (when the base network is installed)."""
+    from . import twin
+
+    if not twin.policy_available():
+        return
+    try:
+        twin.train(session, player)
+    except ValueError:
+        pass  # not enough moves yet
+    except Exception:  # the import itself succeeded: never fail it because of the twin
+        log.exception("twin refresh failed for %s", player.handle)
+        twin._status[player.id] = {"state": "idle"}
+
+
+run_lichess_import = run_import  # backwards-compatible name
+
+
+def import_pgn_text(session: Session, handle: str, text: str) -> tuple[Player, int, int]:
+    """Import games from pasted/uploaded PGN for the player named in `handle`."""
+    from .handles import make_handle
+    from .pgn_convert import iter_pgn, pgn_to_raw
+
+    platform, name = parse_handle(handle)
+    player = get_or_create_player(session, make_handle("pgn", name) if platform == "lichess" else handle)
+    raws = (pgn_to_raw(g) for g in iter_pgn(text))
+    stored, skipped = import_games(session, player, raws)
+    rebuild_insights(session, player)
+    player.import_status = "done"
+    player.last_synced_at = datetime.now(UTC).replace(tzinfo=None)
+    session.commit()
+    return player, stored, skipped

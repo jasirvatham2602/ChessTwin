@@ -1,0 +1,190 @@
+from datetime import datetime
+
+from sqlalchemy import (
+    LargeBinary,
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+class Player(Base):
+    """A username we have analyzed. No accounts: anyone can analyze any public username."""
+
+    __tablename__ = "players"
+    __table_args__ = (UniqueConstraint("platform", "username"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    platform: Mapped[str] = mapped_column(String(16), default="lichess")
+    username: Mapped[str] = mapped_column(String(64), index=True)  # lowercased
+    display_name: Mapped[str] = mapped_column(String(64))
+
+    import_status: Mapped[str] = mapped_column(String(16), default="idle")  # idle|running|done|error
+    import_done: Mapped[int] = mapped_column(Integer, default=0)
+    import_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    import_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Stockfish worker progress (games without engine analysis).
+    analysis_status: Mapped[str] = mapped_column(String(16), default="idle")  # idle|running|done|error
+    analysis_done: Mapped[int] = mapped_column(Integer, default=0)
+    analysis_total: Mapped[int] = mapped_column(Integer, default=0)
+    analysis_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Newest game timestamp seen (ms), so refreshes only fetch new games.
+    latest_game_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+    # passive_deletes: let the database's ON DELETE CASCADE remove games, moves and insights in one go.
+    games: Mapped[list["Game"]] = relationship(back_populates="player", cascade="all, delete-orphan", passive_deletes=True)
+
+    @property
+    def handle(self) -> str:
+        return self.username if self.platform == "lichess" else f"{self.platform}:{self.username}"
+
+
+class Game(Base):
+    """One game, stored from the analyzed player's point of view."""
+
+    __tablename__ = "games"
+    __table_args__ = (
+        UniqueConstraint("player_id", "source_id"),
+        Index("ix_games_player_color_speed", "player_id", "color", "speed"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
+    source_id: Mapped[str] = mapped_column(String(24))  # game id on the source site (or a PGN hash)
+    url: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    color: Mapped[str] = mapped_column(String(5))  # white|black
+    result: Mapped[str] = mapped_column(String(4))  # win|draw|loss
+    score: Mapped[float] = mapped_column(Float)  # 1 / 0.5 / 0
+    expected_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # Elo expectation
+    speed: Mapped[str] = mapped_column(String(16))  # bullet|blitz|rapid|classical|correspondence
+    rated: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(24))  # mate|resign|outoftime|draw|...
+    played_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+    player_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    opp_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    opp_name: Mapped[str] = mapped_column(String(64))
+
+    eco: Mapped[str | None] = mapped_column(String(3), nullable=True, index=True)
+    opening_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    opening_family: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+
+    clock_initial_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    clock_increment_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    num_plies: Mapped[int] = mapped_column(Integer)
+    has_evals: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Engine eval (centipawns, player's point of view) when leaving the opening.
+    exit_eval_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Player's mean win-probability loss per move (only when evals exist).
+    avg_win_pct_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    player: Mapped[Player] = relationship(back_populates="games")
+    moves: Mapped[list["Move"]] = relationship(
+        back_populates="game", cascade="all, delete-orphan", passive_deletes=True, order_by="Move.ply"
+    )
+
+
+class Move(Base):
+    """One half-move. Positions are keyed by EPD (FEN without move counters) so transpositions merge."""
+
+    __tablename__ = "moves"
+    __table_args__ = (
+        Index("ix_moves_game_ply", "game_id", "ply"),
+        Index("ix_moves_fen_before", "fen_before"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"))
+    ply: Mapped[int] = mapped_column(Integer)  # 1 = White's first move
+    by_player: Mapped[bool] = mapped_column(Boolean)
+    san: Mapped[str] = mapped_column(String(10))
+    uci: Mapped[str] = mapped_column(String(5))
+    fen_before: Mapped[str] = mapped_column(String(90))
+    fen_after: Mapped[str] = mapped_column(String(90))
+    phase: Mapped[str] = mapped_column(String(10))  # opening|middlegame|endgame
+
+    eval_after_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)  # White's POV, mates mapped
+    mate_after: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Win probability (0-100) for the side that made this move, before and after it.
+    win_pct_before: Mapped[float | None] = mapped_column(Float, nullable=True)
+    win_pct_after: Mapped[float | None] = mapped_column(Float, nullable=True)
+    win_pct_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    clock_cs: Mapped[int | None] = mapped_column(Integer, nullable=True)  # mover's clock after move
+
+    # Features of the position the mover faced (before the move). See services/features.py.
+    structure: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    tension: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    forcing_moves: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    time_pressure: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # P(a player of the mover's rating makes a mistake here), from the trained encoder (optional).
+    expected_mistake: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Learned position type: nearest cluster of the encoder's embedding (optional, see ml/cluster.py).
+    position_cluster: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The engine's preferred move in the position before this move (UCI), when known.
+    best_uci: Mapped[str | None] = mapped_column(String(5), nullable=True)
+
+    game: Mapped[Game] = relationship(back_populates="moves")
+
+
+class Insight(Base):
+    """A finding that passed the statistical gate (or an explicit 'not enough evidence' note).
+
+    These are the cards the coach chat retrieves. `summary` is plain text for search/embedding.
+    """
+
+    __tablename__ = "insights"
+    __table_args__ = (UniqueConstraint("player_id", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(80))  # stable id, e.g. "structure:closed"
+    kind: Mapped[str] = mapped_column(String(16))  # strength|weakness|neutral|insufficient
+    dimension: Mapped[str] = mapped_column(String(24))  # opening|phase|structure|tension|time_pressure
+    label: Mapped[str] = mapped_column(String(128))
+    claim: Mapped[str] = mapped_column(String(500))
+    summary: Mapped[str] = mapped_column(String(1000))
+    data: Mapped[dict] = mapped_column(JSON)  # effect sizes, intervals, samples, evidence
+    computed_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class DrillAttempt(Base):
+    """One try at a drill position (spaced repetition: correct answers push the next review out)."""
+
+    __tablename__ = "drill_attempts"
+    __table_args__ = (Index("ix_drill_attempts_player_pos", "player_id", "game_id", "ply"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"))
+    ply: Mapped[int] = mapped_column(Integer)
+    correct: Mapped[bool] = mapped_column(Boolean)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class TwinModel(Base):
+    """A player's Chess twin: a linear layer fine-tuned on their moves, on top of the base policy network."""
+
+    __tablename__ = "twin_models"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), unique=True)
+    trained_at: Mapped[datetime] = mapped_column(DateTime)
+    base_model: Mapped[str] = mapped_column(String(64))
+    games: Mapped[int] = mapped_column(Integer)
+    positions: Mapped[int] = mapped_column(Integer)
+    rating: Mapped[int] = mapped_column(Integer)
+    weights: Mapped[bytes] = mapped_column(LargeBinary)  # npz: W (embed x 4096) and b (4096), float16
+    metrics: Mapped[dict] = mapped_column(JSON)  # held-out accuracy, signature moves, training details

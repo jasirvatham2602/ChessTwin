@@ -1,0 +1,37 @@
+{
+  "history": [
+    {
+      "epoch": 1,
+      "top1": 0.27,
+      "top3": 0.4949,
+      "nll": 2.8012,
+      "minutes": 32.5
+    },
+    {
+      "epoch": 2,
+      "top1": 0.3466,
+      "top3": 0.5919,
+      "nll": 2.3785,
+      "minutes": 55.4
+    },
+    {
+      "epoch": 3,
+      "top1": 0.3767,
+      "top3": 0.6316,
+      "nll": 2.2035,
+      "minutes": 78.2
+    }
+  ],
+  "final": {
+    "epoch": 3,
+    "top1": 0.3767,
+    "top3": 0.6316,
+    "nll": 2.2035,
+    "minutes": 78.2
+  },
+  "train_positions": 1425448,
+  "val_positions": 74552,
+  "channels": 64,
+  "blocks": 6,
+  "params": 468096
+}

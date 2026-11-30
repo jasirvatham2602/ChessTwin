@@ -1,0 +1,420 @@
+import Feather from '@expo/vector-icons/Feather';
+import { router } from 'expo-router';
+import type { ComponentProps, ReactNode } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
+
+import type { Confidence, ResultStats } from '@/lib/api';
+import { explainResult, hovered } from '@/lib/format';
+import { colors, font, radius, shadow, space, WIDE } from '@/lib/theme';
+
+import { TopBar } from './TopBar';
+
+export type IconName = ComponentProps<typeof Feather>['name'];
+
+export function Icon({ name, size = 18, color = colors.ink }: { name: IconName; size?: number; color?: string }) {
+  return <Feather name={name} size={size} color={color} />;
+}
+
+/**
+ * A page: the top bar (player switcher and time range), an optional big title, then the content.
+ * `highlight` is the part of the title shown on a lime marker, as in "Your decisions, *in context.*"
+ */
+export function Screen({
+  children,
+  scroll = true,
+  wide = true,
+  title,
+  highlight,
+  subtitle,
+  back,
+  range = false,
+  topBar = true,
+}: {
+  children: ReactNode;
+  scroll?: boolean;
+  wide?: boolean;
+  title?: string;
+  highlight?: string;
+  subtitle?: string;
+  back?: boolean;
+  range?: boolean;
+  topBar?: boolean;
+}) {
+  const { width } = useWindowDimensions();
+  const narrow = width < WIDE;
+  const inner = (
+    <View style={[styles.inner, { maxWidth: wide ? 1240 : 820 }]}>
+      {topBar && <TopBar range={range} />}
+      {(title || back) && (
+        <View style={{ gap: space(1), marginTop: space(1) }}>
+          {back && (
+            <Pressable onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))} accessibilityRole="link" style={styles.back}>
+              <Icon name="arrow-left" size={16} color={colors.muted} />
+              <Text style={font.small}>Back</Text>
+            </Pressable>
+          )}
+          {title && (
+            <Text style={[font.display, narrow && { fontSize: 30, lineHeight: 36 }]} accessibilityRole="header">
+              {title}
+              {highlight ? ' ' : ''}
+              {highlight && <Text style={styles.highlight}>{highlight}</Text>}
+            </Text>
+          )}
+          {subtitle && <Text style={[font.body, { color: colors.muted }]}>{subtitle}</Text>}
+        </View>
+      )}
+      {children}
+    </View>
+  );
+  return scroll ? (
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, narrow && { padding: space(3) }]}>
+      {inner}
+    </ScrollView>
+  ) : (
+    <View style={[styles.screen, styles.content]}>{inner}</View>
+  );
+}
+
+export function Card({
+  children,
+  style,
+  title,
+  subtitle,
+  right,
+  icon,
+}: {
+  children?: ReactNode;
+  style?: ViewStyle | ViewStyle[];
+  title?: string;
+  subtitle?: string;
+  right?: ReactNode;
+  icon?: IconName;
+}) {
+  return (
+    <View style={[styles.card, style]}>
+      {(title || right) && (
+        <View style={styles.cardHead}>
+          <View style={{ flex: 1, minWidth: 200, gap: 2 }}>
+            {title && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+                {icon && <Icon name={icon} size={18} color={colors.accent} />}
+                <Text style={font.h2}>{title}</Text>
+              </View>
+            )}
+            {subtitle && <Text style={font.small}>{subtitle}</Text>}
+          </View>
+          {right}
+        </View>
+      )}
+      {children}
+    </View>
+  );
+}
+
+type ButtonKind = 'primary' | 'dark' | 'secondary' | 'link';
+
+export function Button({
+  title,
+  onPress,
+  disabled,
+  kind = 'primary',
+  icon,
+  full,
+}: {
+  title: string;
+  onPress: () => void;
+  disabled?: boolean;
+  kind?: ButtonKind;
+  icon?: IconName;
+  full?: boolean;
+}) {
+  const fg = kind === 'dark' ? '#fff' : kind === 'link' ? colors.accent : kind === 'primary' ? colors.limeInk : colors.ink;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={disabled}
+      style={(st) => [
+        styles.button,
+        styles[`button_${kind}`],
+        full && { alignSelf: 'stretch' },
+        hovered(st) && !disabled && kind !== 'link' && { opacity: 0.9 },
+        (st.pressed || disabled) && { opacity: 0.55 },
+      ]}
+    >
+      {icon && <Icon name={icon} size={16} color={fg} />}
+      <Text style={[styles.buttonText, { color: fg }, kind === 'link' && { textDecorationLine: 'underline' }]}>{title}</Text>
+      {kind === 'link' && <Icon name="arrow-right" size={15} color={fg} />}
+    </Pressable>
+  );
+}
+
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { label: string; value: T }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View style={styles.segmented} accessibilityRole="tablist">
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => onChange(o.value)}
+            style={[styles.segment, active && styles.segmentActive]}
+          >
+            <Text style={[font.small, { color: active ? colors.limeInk : colors.muted, fontWeight: active ? '700' : '500' }]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: active }}
+      style={[styles.chip, active && styles.chipActive]}
+    >
+      {active && <Icon name="check" size={13} color={colors.limeInk} />}
+      <Text style={[font.small, active && { color: colors.limeInk, fontWeight: '700' }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Small category label: "Opening", "Position type", "Game situation". */
+export function Tag({ label, tone = 'neutral' }: { label: string; tone?: Tone }) {
+  const t = TONES[tone];
+  return (
+    <View style={[styles.tag, { backgroundColor: t.bg }]}>
+      <Text style={[font.tiny, { color: t.fg, fontWeight: '600' }]}>{label}</Text>
+    </View>
+  );
+}
+
+type Tone = 'good' | 'bad' | 'neutral' | 'warn' | 'info' | 'lime';
+const TONES: Record<Tone, { fg: string; bg: string }> = {
+  good: { fg: colors.good, bg: colors.goodSoft },
+  bad: { fg: colors.bad, bg: colors.badSoft },
+  neutral: { fg: colors.muted, bg: colors.neutralSoft },
+  warn: { fg: colors.warn, bg: colors.warnSoft },
+  info: { fg: colors.info, bg: colors.infoSoft },
+  lime: { fg: colors.limeInk, bg: colors.limeSoft },
+};
+
+/** An effect size as a coloured pill ("+6 pts") with its 95% range underneath. */
+export function EffectPill({
+  value,
+  ci,
+  good,
+  unit = 'pts',
+}: {
+  value: number;
+  ci?: [number, number] | null;
+  good?: boolean | null;
+  unit?: string;
+}) {
+  const tone: Tone = good == null ? 'neutral' : good ? 'good' : 'bad';
+  const t = TONES[tone];
+  return (
+    <View style={{ alignItems: 'center', gap: 2, minWidth: 74 }}>
+      <View style={[styles.pill, { backgroundColor: t.bg }]}>
+        <Text style={{ color: t.fg, fontWeight: '700', fontSize: 15, fontVariant: ['tabular-nums'] }}>
+          {fmtDelta(value)} {unit}
+        </Text>
+      </View>
+      {ci && (
+        <Text style={[font.tiny, { fontVariant: ['tabular-nums'] }]}>
+          [{fmtDelta(ci[0])}, {fmtDelta(ci[1])}]
+        </Text>
+      )}
+    </View>
+  );
+}
+
+const CONF: Record<Confidence, { label: string; tone: Tone }> = {
+  significant: { label: 'Clear signal', tone: 'lime' },
+  inconclusive: { label: 'Could be luck', tone: 'neutral' },
+  insufficient: { label: 'Too few games', tone: 'neutral' },
+};
+
+export function ConfidenceBadge({ confidence }: { confidence: Confidence }) {
+  const c = CONF[confidence];
+  return <Tag label={c.label} tone={c.tone} />;
+}
+
+/** Performance vs Elo expectation: a bar centred on zero with the 95% interval as a whisker. */
+export function DeltaBar({ stats, width = 140 }: { stats: ResultStats; width?: number }) {
+  const max = 40; // ±40 percentage points spans the bar
+  const x = (v: number) => ((Math.max(-max, Math.min(max, v)) + max) / (2 * max)) * width;
+  const d = stats.delta_pct;
+  const ci = stats.delta_ci95;
+  const sig = stats.confidence === 'significant';
+  const tint = d == null || !sig ? colors.neutral : d > 0 ? colors.good : colors.bad;
+  return (
+    <View style={{ width, height: 14, justifyContent: 'center' }} accessibilityLabel={`Performance versus expected: ${d ?? 'n/a'} points`}>
+      <View style={{ position: 'absolute', left: 0, right: 0, height: 4, borderRadius: 2, backgroundColor: colors.neutralSoft }} />
+      <View style={{ position: 'absolute', left: width / 2 - 0.5, width: 1, height: 14, backgroundColor: colors.faint }} />
+      {ci && (
+        <View
+          style={{
+            position: 'absolute',
+            left: x(ci[0]),
+            width: Math.max(2, x(ci[1]) - x(ci[0])),
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: tint,
+            opacity: 0.35,
+          }}
+        />
+      )}
+      {d != null && <View style={{ position: 'absolute', left: x(d) - 5, width: 10, height: 10, borderRadius: 5, backgroundColor: tint }} />}
+    </View>
+  );
+}
+
+export function fmtDelta(d: number | null): string {
+  if (d == null) return '—';
+  return `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d).toFixed(1)}`;
+}
+
+export function StatsLine({ stats, explain = true }: { stats: ResultStats; explain?: boolean }) {
+  const why = explain ? explainResult(stats) : null;
+  return (
+    <>
+      <Text style={font.small}>
+        {stats.games} {stats.games === 1 ? 'game' : 'games'} · {stats.wins}W {stats.draws}D {stats.losses}L · score {stats.score_pct ?? '—'}% vs{' '}
+        {stats.expected_pct ?? '—'}% expected
+      </Text>
+      {why && <Text style={[font.tiny, { color: colors.faint, marginTop: 2 }]}>{why}</Text>}
+    </>
+  );
+}
+
+export function Loading({ label = 'Loading…' }: { label?: string }) {
+  return (
+    <View style={styles.center}>
+      <ActivityIndicator color={colors.accent} />
+      <Text style={[font.small, { marginTop: space(2) }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    <Card style={{ borderColor: colors.badSoft, backgroundColor: '#FFFBFA' }}>
+      <View style={{ flexDirection: 'row', gap: space(2), alignItems: 'flex-start' }}>
+        <Icon name="alert-circle" color={colors.bad} />
+        <Text style={[font.body, { color: colors.bad, flex: 1 }]}>{msg}</Text>
+      </View>
+      {onRetry && (
+        <View style={{ marginTop: space(3), alignSelf: 'flex-start' }}>
+          <Button title="Try again" kind="secondary" onPress={onRetry} />
+        </View>
+      )}
+    </Card>
+  );
+}
+
+export function Empty({ title, body, icon = 'inbox' }: { title: string; body?: string; icon?: IconName }) {
+  return (
+    <View style={[styles.center, { paddingVertical: space(10) }]}>
+      <View style={styles.emptyIcon}>
+        <Icon name={icon} size={22} color={colors.accent} />
+      </View>
+      <Text style={[font.h2, { marginTop: space(3) }]}>{title}</Text>
+      {body && <Text style={[font.small, { marginTop: space(2), textAlign: 'center', maxWidth: 380 }]}>{body}</Text>}
+    </View>
+  );
+}
+
+/** A thin footer note explaining how numbers are measured. */
+export function Note({ children, icon = 'info' }: { children: ReactNode; icon?: IconName }) {
+  return (
+    <View style={styles.note}>
+      <Icon name={icon} size={15} color={colors.muted} />
+      <Text style={[font.tiny, { flex: 1, lineHeight: 17 }]}>{children}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  content: { padding: space(6), paddingTop: space(4), alignItems: 'center' },
+  inner: { width: '100%', gap: space(4) },
+  back: { flexDirection: 'row', alignItems: 'center', gap: space(1), alignSelf: 'flex-start', paddingVertical: space(1) },
+  highlight: { backgroundColor: colors.lime, color: colors.ink, borderRadius: radius.sm, paddingHorizontal: 6 },
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    padding: space(5),
+    borderWidth: 1,
+    borderColor: colors.line,
+    ...shadow,
+  },
+  cardHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: space(3), marginBottom: space(4) },
+  button: {
+    flexDirection: 'row',
+    gap: space(2),
+    paddingHorizontal: space(5),
+    paddingVertical: space(3),
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  button_primary: { backgroundColor: colors.lime },
+  button_dark: { backgroundColor: colors.accent },
+  button_secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
+  button_link: { paddingHorizontal: 0, paddingVertical: space(1) },
+  buttonText: { fontSize: 15, fontWeight: '700' },
+  segmented: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    backgroundColor: colors.card,
+    borderRadius: radius.md,
+    padding: 3,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  segment: { paddingHorizontal: space(3.5), paddingVertical: space(1.5), borderRadius: radius.sm },
+  segmentActive: { backgroundColor: colors.lime },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: space(3),
+    paddingVertical: space(1.5),
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.card,
+  },
+  chipActive: { borderColor: colors.lime, backgroundColor: colors.limeSoft },
+  tag: { paddingHorizontal: space(2), paddingVertical: 3, borderRadius: radius.pill, alignSelf: 'flex-start' },
+  pill: { paddingHorizontal: space(2.5), paddingVertical: space(1), borderRadius: radius.sm },
+  center: { alignItems: 'center', justifyContent: 'center', padding: space(6) },
+  emptyIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  note: {
+    flexDirection: 'row',
+    gap: space(2),
+    alignItems: 'flex-start',
+    padding: space(4),
+    borderRadius: radius.lg,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+});

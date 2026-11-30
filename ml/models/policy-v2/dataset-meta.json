@@ -1,0 +1,9 @@
+{
+  "inputs": [
+    "/home/claude/lichess/part.pgn.zst"
+  ],
+  "games": 187500,
+  "positions": 1500000,
+  "val_positions": 74552,
+  "per_game": 8
+}

@@ -1,0 +1,632 @@
+// Typed client for the Repertoire Coach API. Types mirror services/api/app/schemas.py.
+
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+
+export type Color = 'white' | 'black';
+export type Confidence = 'insufficient' | 'inconclusive' | 'significant';
+
+export interface ResultStats {
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score_pct: number | null;
+  expected_pct: number | null;
+  delta_pct: number | null;
+  delta_ci95: [number, number] | null;
+  confidence: Confidence;
+  /** Mean of (your rating - opponent's rating): where the expected score comes from. */
+  avg_rating_gap: number | null;
+}
+
+/** How games stood after move 12, from your side (better/worse = half a pawn or more). */
+export interface ExitEval {
+  median_cp: number;
+  better: number;
+  equal: number;
+  worse: number;
+  games: number;
+}
+
+export type Platform = 'lichess' | 'chesscom' | 'pgn';
+
+export interface Player {
+  handle: string; // use this in URLs: "name", "chesscom:name" or "pgn:name"
+  username: string;
+  display_name: string;
+  platform: string;
+  import_status: 'idle' | 'running' | 'done' | 'error';
+  import_done: number;
+  import_skipped: number;
+  import_error: string | null;
+  last_synced_at: string | null;
+  games_stored: number;
+  games_without_evals: number;
+  analysis_status: 'idle' | 'running' | 'done' | 'error';
+  analysis_done: number;
+  analysis_total: number;
+  analysis_error: string | null;
+  engine_available: boolean;
+}
+
+export interface Summary {
+  overall: ResultStats;
+  by_color: Record<Color, ResultStats>;
+  by_speed: Record<string, ResultStats>;
+  games_with_evals: number;
+  avg_win_pct_loss: number | null;
+  current_rating: number | null;
+  first_game: string | null;
+  last_game: string | null;
+}
+
+export interface OpeningRow {
+  color: Color;
+  name: string;
+  eco: string | null;
+  stats: ResultStats;
+  exit_eval: ExitEval | null;
+}
+
+export interface TreeChild {
+  san: string;
+  uci: string;
+  fen_after: string;
+  share_pct: number;
+  stats: ResultStats;
+  exit_eval: ExitEval | null;
+  opening_name: string | null;
+}
+
+export interface Tree {
+  fen: string;
+  games: number;
+  player_to_move: boolean | null;
+  children: TreeChild[];
+}
+
+export interface GameSummary {
+  id: number;
+  source_id: string;
+  color: Color;
+  result: 'win' | 'draw' | 'loss';
+  speed: string;
+  rated: boolean;
+  status: string;
+  played_at: string;
+  player_rating: number | null;
+  opp_rating: number | null;
+  opp_name: string;
+  eco: string | null;
+  opening_name: string | null;
+  num_plies: number;
+  has_evals: boolean;
+  exit_eval_cp: number | null;
+  avg_win_pct_loss: number | null;
+  url: string | null;
+  lichess_url: string;
+}
+
+export interface MoveRow {
+  ply: number;
+  by_player: boolean;
+  san: string;
+  uci: string;
+  fen_after: string;
+  phase: 'opening' | 'middlegame' | 'endgame';
+  eval_after_cp: number | null;
+  mate_after: number | null;
+  win_pct_loss: number | null;
+  clock_cs: number | null;
+  best_uci: string | null;
+  structure: string | null;
+  time_pressure: boolean | null;
+  /** The rating-peer model's chance (0-1) that a player of this rating makes a mistake here. */
+  expected_mistake: number | null;
+  position_type: string | null;
+}
+
+export interface GameDetail extends GameSummary {
+  moves: MoveRow[];
+}
+
+export interface GamesPage {
+  total: number;
+  items: GameSummary[];
+}
+
+export type InsightKind = 'strength' | 'weakness' | 'neutral' | 'insufficient';
+
+export interface Evidence {
+  game_id: number;
+  ply: number;
+  san: string;
+  fen: string;
+  win_pct_loss: number;
+}
+
+export interface Insight {
+  key: string;
+  kind: InsightKind;
+  dimension: 'opening' | 'phase' | 'structure' | 'tension' | 'time_pressure';
+  label: string;
+  claim: string;
+  summary: string;
+  data: {
+    games: number;
+    moves?: number;
+    diff?: number;
+    ci95?: [number, number] | null;
+    q?: number | null;
+    evidence?: Evidence[];
+    delta_pct?: number;
+    [k: string]: unknown;
+  };
+  computed_at: string;
+}
+
+export interface BreakdownRow {
+  value: string;
+  label: string;
+  games: number;
+  moves: number;
+  mean_loss: number;
+  rest_mean_loss: number;
+  diff: number;
+  ci95: [number, number] | null;
+  q: number | null;
+  kind: InsightKind;
+}
+
+export interface Profile {
+  baseline_mean_loss: number | null;
+  analyzed_moves: number;
+  insights: Insight[];
+  breakdowns: Record<string, BreakdownRow[]>;
+  peer_baseline: { mean: number; rest_mean: number; diff: number; ci95: [number, number] | null; moves: number } | null;
+  method: string;
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ChatReply {
+  answer: string;
+  mode: 'llm' | 'offline';
+  citations: { game_id: number; ply: number; label: string }[];
+  insights_used: string[];
+  unverified_numbers: string[];
+}
+
+export interface ChatStatus {
+  llm_enabled: boolean;
+  provider: string | null;
+  model: string | null;
+  daily_limit: number;
+}
+
+export interface Validation {
+  status: 'ok' | 'no_findings' | 'insufficient';
+  message: string;
+  train_games: number;
+  test_games: number;
+  findings: {
+    key: string;
+    label: string;
+    kind: string;
+    train_diff: number;
+    test_diff: number | null;
+    test_moves: number;
+    holds_up: boolean | null;
+  }[];
+  held_up: number;
+  checked: number;
+}
+
+export interface StudyItem {
+  key: string;
+  title: string;
+  why: string;
+  action: string;
+  opening?: { name: string; color: Color };
+  line?: { fen: string; moves: string; games: number; delta_pct: number; exit_eval: ExitEval | null } | null;
+  drills?: { dimension: string; value: string };
+}
+
+export interface StudyPlan {
+  keep: StudyItem[];
+  review: StudyItem[];
+  train: StudyItem[];
+  drills_available: number;
+  drill_progress: { total: number; practiced: number; due: number; mastered: number };
+}
+
+export interface Drill {
+  game_id: number;
+  ply: number;
+  fen: string;
+  color: Color;
+  played_san: string;
+  played_uci: string;
+  best_uci: string;
+  best_san: string;
+  win_pct_loss: number;
+  opponent: string;
+  date: string;
+  opening: string | null;
+  status: 'new' | 'review';
+  box: number;
+}
+
+export type LeftBy = 'you' | 'opponent' | 'book_end' | null;
+
+export interface RepertoireGame {
+  game_id: number;
+  played_at: string;
+  color: Color;
+  result: 'win' | 'draw' | 'loss';
+  opponent: string;
+  opening_name: string | null;
+  speed: string;
+  left_by: LeftBy;
+  ply: number | null;
+  san?: string;
+  move_label?: string;
+  book_san?: string;
+  followed_plies: number;
+}
+
+export interface RepertoireDeviation {
+  color: Color;
+  fen: string;
+  ply: number;
+  move_label: string;
+  usual_san: string;
+  usual_uci: string;
+  usual_share_pct: number;
+  position_games: number;
+  usual_games: number;
+  played: { san: string; uci: string; times: number }[];
+  times: number;
+  recent_results: Partial<Record<'win' | 'draw' | 'loss', number>>;
+  avg_win_pct_loss: number | null;
+  usual_stats: ResultStats;
+  other_stats: ResultStats | null;
+  game_ids: number[];
+}
+
+export interface RepertoireSurprise {
+  color: Color;
+  fen: string;
+  ply: number;
+  move_label: string;
+  san: string;
+  times: number;
+  stats: ResultStats;
+  game_ids: number[];
+}
+
+export interface Repertoire {
+  enough_games: boolean;
+  reference_games: number;
+  recent_games: number;
+  needed?: number;
+  settings?: { max_ply: number; min_games: number; min_share_pct: number };
+  summary?: {
+    you_left: number;
+    opponent_left: number;
+    book_ended: number;
+    stayed: number;
+    avg_moves_in_book: number;
+    results: Partial<Record<'you' | 'opponent' | 'book_end' | 'stayed', ResultStats>>;
+  };
+  lines?: Record<Color, { positions: number; text: string; line: { ply: number; san: string; by_player: boolean; games: number; share_pct: number }[] }>;
+  deviations?: RepertoireDeviation[];
+  surprises?: RepertoireSurprise[];
+  games?: RepertoireGame[];
+}
+
+export interface PrepStats {
+  games: number;
+  score_pct: number | null;
+  expected_pct: number | null;
+  delta_pct: number | null;
+  confidence: Confidence;
+  /** Mean of (your rating - opponent's rating): where the expected score comes from. */
+  avg_rating_gap: number | null;
+}
+
+/** How games stood after move 12, from your side (better/worse = half a pawn or more). */
+export interface ExitEval {
+  median_cp: number;
+  better: number;
+  equal: number;
+  worse: number;
+  games: number;
+}
+
+export interface PrepColor {
+  my_color: Color;
+  their_games: number;
+  their_openings: { name: string; eco: string | null; their_share_pct: number; their_stats: PrepStats; your_stats: PrepStats | null }[];
+  expected_line: {
+    steps: { ply: number; who: 'you' | 'them'; san: string; uci: string; share_pct: number; games: number; note: string | null; alternatives: { san: string; share_pct: number; games: number }[] }[];
+    moves: string;
+    final_fen: string;
+    stop_reason: string;
+  };
+}
+
+export interface Prep {
+  you: string;
+  opponent: string;
+  as_white: PrepColor;
+  as_black: PrepColor;
+  their_weaknesses: { key: string; label: string; claim: string }[];
+  their_strengths: { key: string; label: string; claim: string }[];
+}
+
+export interface TwinSignature {
+  game_id: number;
+  ply: number;
+  fen: string;
+  san: string;
+  twin_pct: number;
+  generic_pct: number;
+  generic_choice: string;
+  times: number;
+}
+
+export interface TwinTrait {
+  trait: string;
+  label: string;
+  weight: number;
+  /** How much more (or less) often than a typical player of the same rating, in the same positions. */
+  factor: number;
+}
+
+export interface TwinInfo {
+  trained_at: string;
+  base_model: string;
+  games: number;
+  positions: number;
+  rating: number;
+  holdout_games: number;
+  holdout_positions: number;
+  generic_top1_pct: number;
+  layer_top1_pct: number;
+  twin_top1_pct: number;
+  memory_coverage_pct: number;
+  memory_positions: number;
+  traits: TwinTrait[];
+  evolution: {
+    older: { from: string; to: string };
+    newer: { from: string; to: string };
+    changes: { trait: string; label: string; then: number; now: number }[];
+  } | null;
+  generic_avg_prob_pct: number;
+  twin_avg_prob_pct: number;
+  train_loss: number[];
+  signature: TwinSignature[];
+}
+
+export interface TwinState {
+  available: boolean;
+  status: { state: 'idle' | 'running' | 'done' | 'error'; step?: string; error?: string };
+  model: TwinInfo | null;
+}
+
+export interface TwinMoveOption {
+  uci: string;
+  san: string;
+  pct: number;
+  generic_pct: number;
+}
+
+export interface TwinPrediction {
+  trained: boolean;
+  memory_visits?: number;
+  game_over: boolean;
+  result?: string;
+  moves: TwinMoveOption[];
+}
+
+export interface TwinMove {
+  trained: boolean;
+  game_over: boolean;
+  move: TwinMoveOption;
+  top: TwinMoveOption[];
+  fen_after: string;
+  game_over_after: boolean;
+  result: string | null;
+}
+
+export interface ForecastLine {
+  opening: string;
+  family: string;
+  pct: number;
+  line: string;
+  your_games: number;
+  your_score_pct: number | null;
+  your_delta_pct: number | null;
+}
+
+export type Forecast =
+  | { ready: false; missing: ('you' | 'opponent')[] }
+  | { ready: true; you: string; opponent: string; as_white: ForecastLine[]; as_black: ForecastLine[] };
+
+export interface StyleFacts {
+  player: string;
+  games: number;
+  score_pct: number | null;
+  openings: Record<Color, { name: string; games: number; share_pct: number; score_pct: number | null; expected_pct: number | null }[]>;
+  first_move_as_white: { move: string; games: number; pct: number }[];
+  reply_to_e4: { move: string; games: number; pct: number }[];
+  reply_to_d4: { move: string; games: number; pct: number }[];
+  structures: { structure: string; label: string; share_pct: number; loss_per_move: number | null }[];
+  tension: { tension: string; label: string; share_pct: number }[];
+  checks_pct: number;
+  captures_pct: number;
+  castling: Record<string, number>;
+  early_queen_trade_pct: number;
+  endgame_reached_pct: number;
+  endgames: { type: string; games: number; score_pct: number | null; loss_per_move: number | null }[];
+  time_trouble_pct: number;
+  time_trouble_score_pct: number | null;
+  avg_game_moves: number | null;
+  draw_pct: number;
+}
+
+export interface OpeningSuggestion {
+  name: string;
+  side: Color;
+  moves: string;
+  structure: string;
+  tension: string;
+  why: string;
+  reasons: string[];
+}
+
+export interface StylePlan {
+  lean_into_strengths: OpeningSuggestion[];
+  train_weaknesses: OpeningSuggestion[];
+  focus: { kind: string; title: string; detail: string; drills: { dimension: string; value: string } | null }[];
+  strengths: string[];
+  weaknesses: string[];
+}
+
+export interface StyleReport {
+  facts: StyleFacts;
+  plan: StylePlan;
+  report: { text: string; mode: 'llm' | 'offline'; note?: string };
+}
+
+export interface Filters {
+  color?: Color;
+  speed?: string[];
+  rated_only?: boolean;
+  /** Only games from the last N days. */
+  days?: number;
+}
+
+export interface TimelinePoint {
+  /** First day of the bucket (YYYY-MM-DD). */
+  start: string;
+  unit: 'day' | 'week' | 'month';
+  games: number;
+  score_pct: number | null;
+  rolling_games: number;
+  rolling_score_pct: number | null;
+  rolling_expected_pct: number | null;
+  rating: number | null;
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+type Query = Record<string, string | number | boolean | string[] | undefined | null>;
+
+function qs(params: Query): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '') continue;
+    if (Array.isArray(v)) v.forEach((x) => sp.append(k, x));
+    else sp.append(k, String(v));
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : '';
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return requestRaw<T>(path, init);
+}
+
+async function requestRaw<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    });
+  } catch {
+    throw new ApiError(0, `Can't reach the API at ${API_URL}. Is the server running?`);
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+    } catch {}
+    throw new ApiError(res.status, detail);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+const u = (handle: string) => `/players/${encodeURIComponent(handle.trim().toLowerCase())}`;
+
+export function handleFor(platform: Platform, name: string): string {
+  const n = name.trim();
+  return platform === 'lichess' ? n : `${platform}:${n}`;
+}
+
+export function platformOf(handle: string): Platform {
+  const p = handle.split(':')[0];
+  return p === 'chesscom' || p === 'pgn' ? p : 'lichess';
+}
+
+export const PLATFORM_LABEL: Record<Platform, string> = { lichess: 'Lichess', chesscom: 'Chess.com', pgn: 'PGN upload' };
+
+export const api = {
+  startImport: (username: string, body: { max_games?: number; perf_types?: string[] }, force = false) =>
+    request<Player>(`${u(username)}/import${qs({ force: force || undefined })}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  player: (username: string) => request<Player>(u(username)),
+  deletePlayer: (handle: string) => request<void>(u(handle), { method: 'DELETE' }),
+  loadDemo: () => request<Player>('/demo', { method: 'POST' }),
+  uploadPgn: (handle: string, pgn: string) =>
+    request<{ player: Player; stored: number; skipped: number }>(`${u(handle)}/pgn`, { method: 'POST', body: JSON.stringify({ pgn }) }),
+  analyze: (handle: string, max_games = 200) =>
+    request<Player>(`${u(handle)}/analyze`, { method: 'POST', body: JSON.stringify({ max_games }) }),
+  summary: (username: string, f: Filters = {}) => request<Summary>(`${u(username)}/summary${qs({ ...f })}`),
+  openings: (username: string, f: Filters & { group_by?: 'family' | 'variation'; min_games?: number } = {}) =>
+    request<OpeningRow[]>(`${u(username)}/openings${qs({ ...f })}`),
+  tree: (username: string, f: Filters & { fen?: string } = {}) => request<Tree>(`${u(username)}/tree${qs({ ...f })}`),
+  games: (
+    username: string,
+    f: Filters & { opening?: string; eco?: string; result?: string; limit?: number; offset?: number } = {},
+  ) => request<GamesPage>(`${u(username)}/games${qs({ ...f })}`),
+  timeline: (username: string, f: Filters = {}) => request<TimelinePoint[]>(`${u(username)}/timeline${qs({ ...f })}`),
+  game: (username: string, id: number) => request<GameDetail>(`${u(username)}/games/${id}`),
+  profile: (username: string) => request<Profile>(`${u(username)}/profile`),
+  validation: (username: string) => request<Validation>(`${u(username)}/validation`),
+  study: (username: string) => request<StudyPlan>(`${u(username)}/study`),
+  drillAttempt: (username: string, a: { game_id: number; ply: number; correct: boolean }) =>
+    request<{ box: number; next_review: string; mastered: boolean }>(`${u(username)}/drills/attempt`, {
+      method: 'POST',
+      body: JSON.stringify(a),
+    }),
+  repertoire: (username: string, recent = 30) => request<Repertoire>(`${u(username)}/repertoire${qs({ recent })}`),
+  prep: (username: string, opponent: string) => request<Prep>(`${u(username)}/prep${qs({ opponent: opponent.trim().toLowerCase() })}`),
+  drills: (username: string, f: { dimension?: string; value?: string; limit?: number } = {}) =>
+    request<Drill[]>(`${u(username)}/drills${qs({ ...f })}`),
+  twin: (username: string) => request<TwinState>(`${u(username)}/twin`),
+  trainTwin: (username: string) => request<{ status: TwinState['status'] }>(`${u(username)}/twin/train`, { method: 'POST' }),
+  twinPredict: (username: string, fen: string) =>
+    request<TwinPrediction>(`${u(username)}/twin/predict`, { method: 'POST', body: JSON.stringify({ fen }) }),
+  twinMove: (username: string, fen: string, temperature = 1) =>
+    request<TwinMove>(`${u(username)}/twin/move`, { method: 'POST', body: JSON.stringify({ fen, temperature }) }),
+  forecast: (username: string, opponent: string) =>
+    request<Forecast>(`${u(username)}/twin/forecast${qs({ opponent: opponent.trim().toLowerCase() })}`),
+  style: (username: string) => request<StyleReport>(`${u(username)}/style`),
+  chatStatus: () => request<ChatStatus>('/chat/status'),
+  chat: (username: string, messages: ChatMessage[]) =>
+    request<ChatReply>(`${u(username)}/chat`, { method: 'POST', body: JSON.stringify({ messages }) }),
+};

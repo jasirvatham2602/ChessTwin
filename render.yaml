@@ -1,0 +1,30 @@
+# Render Blueprint: API (Docker) + Postgres + the web app (static). https://render.com/docs/blueprint-spec
+# Set OPENAI_API_KEY in the Render dashboard (sync: false keeps it out of this file).
+services:
+  - type: web
+    name: repertoire-coach-api
+    runtime: docker
+    rootDir: services/api
+    healthCheckPath: /health
+    envVars:
+      - key: CHESSAPP_DATABASE_URL
+        fromDatabase:
+          name: repertoire-coach-db
+          property: connectionString
+      - key: CHESSAPP_USER_AGENT
+        value: "RepertoireCoach/1.0 (portfolio project; contact: you@example.com)"
+      - key: OPENAI_API_KEY
+        sync: false
+  - type: web
+    name: repertoire-coach-web
+    runtime: static
+    rootDir: apps/mobile
+    buildCommand: npm ci && EXPO_PUBLIC_API_URL=https://repertoire-coach-api.onrender.com npx expo export --platform web --output-dir dist
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+databases:
+  - name: repertoire-coach-db
+    plan: free

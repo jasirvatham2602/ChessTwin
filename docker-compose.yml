@@ -1,0 +1,17 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16   # Postgres + pgvector (needed for the chat phase)
+    environment:
+      POSTGRES_USER: chess
+      POSTGRES_PASSWORD: chess
+      POSTGRES_DB: chessapp
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  api:
+    build: ./services/api
+    environment:
+      CHESSAPP_DATABASE_URL: postgresql+psycopg://chess:chess@db:5432/chessapp
+    ports: ["8000:8000"]
+    depends_on: [db]
+volumes:
+  pgdata:

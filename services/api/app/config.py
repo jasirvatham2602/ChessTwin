@@ -1,0 +1,48 @@
+from pydantic import AliasChoices, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """App settings, read from environment variables or a .env file."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="CHESSAPP_", extra="ignore")
+
+    # SQLite for local development; set to a postgresql+psycopg:// URL in production.
+    database_url: str = "sqlite:///./chessapp.db"
+
+    lichess_base_url: str = "https://lichess.org"
+    # Optional personal API token: raises Lichess's download speed. Never required.
+    lichess_token: str | None = None
+    # Lichess asks API clients to identify themselves.
+    user_agent: str = "RepertoireCoach/0.1 (portfolio project)"
+
+    default_max_games: int = 1000
+    # Seconds to wait after a 429 before retrying, as Lichess's API docs ask.
+    rate_limit_wait_s: float = 60.0
+    # Ply at which we read the "eval when leaving the opening" (24 = after Black's 12th move).
+    opening_exit_ply: int = 24
+
+    cors_origins: list[str] = ["*"]
+
+    # Coach chat. Without an API key the offline coach answers from the statistics directly.
+    # Accepts CHESSAPP_OPENAI_API_KEY or the standard OPENAI_API_KEY.
+    openai_api_key: str | None = Field(default=None, validation_alias=AliasChoices("CHESSAPP_OPENAI_API_KEY", "OPENAI_API_KEY"))
+    openai_model: str = "gpt-6.2-sol"
+    openai_base_url: str = "https://api.openai.com/v1"
+    chat_daily_limit: int = 50  # messages per analyzed username per day
+
+    # Stockfish worker for games without engine analysis (found on PATH if not set).
+    stockfish_path: str | None = None
+    engine_depth: int = 12
+    engine_threads: int = 1
+
+    # Trained position encoder (ONNX, from ml/). Enables "compared with players at your rating" cards.
+    encoder_path: str | None = None
+    # Position types learned from the encoder's embeddings (clusters.json from ml/repcoach_ml/cluster.py).
+    clusters_path: str | None = None
+    # Base move-prediction network (ONNX, from ml/repcoach_ml/policy.py) for the Chess twin.
+    # Unset: the network bundled in models/policy-v2 is used. Empty string: the twin is off.
+    policy_path: str | None = None
+
+
+settings = Settings()

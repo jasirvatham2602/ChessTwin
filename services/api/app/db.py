@@ -1,0 +1,106 @@
+from collections.abc import Iterator
+
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from .config import settings
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def normalize_url(url: str) -> str:
+    """Hosts hand out postgres:// or postgresql:// URLs; SQLAlchemy needs the psycopg 3 driver named."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+def make_engine(url: str):
+    url = normalize_url(url)
+    is_sqlite = url.startswith("sqlite")
+    engine = create_engine(
+        url,
+        connect_args={"check_same_thread": False} if is_sqlite else {},
+        pool_pre_ping=not is_sqlite,
+    )
+    if is_sqlite:
+
+        @event.listens_for(engine, "connect")
+        def _sqlite_pragmas(dbapi_conn, _record):
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.close()
+
+    return engine
+
+
+engine = make_engine(settings.database_url)
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+API_DIR = __import__("pathlib").Path(__file__).resolve().parent.parent
+
+
+class OutdatedDatabase(RuntimeError):
+    pass
+
+
+def run_migrations(url: str | None = None) -> None:
+    """Bring the database schema up to date (Alembic). Called on API startup.
+
+    A database created before migrations existed (by create_all) is adopted if its schema is
+    current; otherwise we stop with a clear message instead of guessing.
+    """
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect
+
+    url = url or settings.database_url
+    cfg = Config(str(API_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(API_DIR / "migrations"))
+    cfg.attributes["url"] = url
+    cfg.attributes["configure_logger"] = False
+
+    eng = make_engine(url)
+    try:
+        insp = inspect(eng)
+        tables = set(insp.get_table_names())
+        if "players" in tables and "alembic_version" not in tables:
+            cols = {c["name"] for c in insp.get_columns("moves")} if "moves" in tables else set()
+            pcols = {c["name"] for c in insp.get_columns("players")}
+            if "twin_models" in tables:
+                command.stamp(cfg, "head")  # created by create_all at the latest schema: adopt it
+            elif "drill_attempts" in tables:
+                command.stamp(cfg, "7d5029a256bf")
+            elif "best_uci" in cols:
+                command.stamp(cfg, "d895d93b8be4")
+            elif "position_cluster" in cols:
+                command.stamp(cfg, "c88a03194f08")
+            elif "expected_mistake" in cols and "analysis_status" in pcols:
+                command.stamp(cfg, "89696d7e0bee")  # identical to the baseline: adopt, then upgrade
+            else:
+                raise OutdatedDatabase(
+                    f"The database at {url} was created by an older version of the app. "
+                    "Delete it (e.g. services/api/chessapp.db) and re-import your games."
+                )
+    finally:
+        eng.dispose()
+    command.upgrade(cfg, "head")
+
+
+def init_db(bind=None) -> None:
+    from . import models  # noqa: F401  (registers tables)
+
+    Base.metadata.create_all(bind=bind or engine)
+
+
+def get_session() -> Iterator[Session]:
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()

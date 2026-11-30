@@ -1,0 +1,570 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Chess, type Square } from 'chess.js';
+import { router } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+
+import { Board } from '@/components/Board';
+import { Markdown } from '@/components/Markdown';
+import { NeedsPlayer } from '@/components/NeedsPlayer';
+import { Button, Card, ErrorBox, Icon, Screen, Segmented, Tag } from '@/components/ui';
+import { api, type Color, type OpeningSuggestion, type StyleFacts, type TwinInfo, type TwinMoveOption } from '@/lib/api';
+import { hovered } from '@/lib/format';
+import { usePlayer } from '@/lib/player';
+import { colors, font, radius, space, WIDE } from '@/lib/theme';
+
+export default function TwinScreen() {
+  const { username } = usePlayer();
+  const qc = useQueryClient();
+  const twin = useQuery({
+    queryKey: ['twin', username],
+    queryFn: () => api.twin(username!),
+    enabled: !!username,
+    refetchInterval: (q) => (q.state.data?.status.state === 'running' ? 1500 : false),
+  });
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    const running = twin.data?.status.state === 'running';
+    if (wasRunning.current && !running) qc.invalidateQueries({ queryKey: ['style', username] });
+    wasRunning.current = running;
+  }, [twin.data?.status.state, qc, username]);
+  const train = useMutation({
+    mutationFn: () => api.trainTwin(username!),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['twin', username] }),
+  });
+  if (!username) return <NeedsPlayer />;
+  const t = twin.data;
+  const running = t?.status.state === 'running' || train.isPending;
+
+  return (
+    <Screen
+      title="Chess"
+      highlight="twin."
+      subtitle="A neural network fine-tuned on your own moves. It plays the way you do, and shows you how you play."
+    >
+      {twin.error && <ErrorBox error={twin.error} onRetry={() => twin.refetch()} />}
+      {t && !t.available && (
+        <Card title="The Chess twin isn't set up on this server" icon="cpu">
+          <Text style={font.small}>
+            It needs the base move-prediction network (CHESSAPP_POLICY_PATH, bundled in models/policy-v2) and onnxruntime. See the README.
+          </Text>
+        </Card>
+      )}
+      {t?.available && (
+        <TwinHero
+          model={t.model}
+          running={running}
+          step={t.status.step}
+          error={t.status.state === 'error' ? t.status.error : undefined}
+          onTrain={() => train.mutate()}
+        />
+      )}
+      {train.error && <ErrorBox error={train.error} />}
+      {t?.model?.evolution && t.model.evolution.changes.length > 0 && <Evolution ev={t.model.evolution} rating={t.model.rating} />}
+      {t?.available && <PlayTwin username={username} model={t.model} />}
+      <StyleSection username={username} />
+    </Screen>
+  );
+}
+
+/* ------------------------------------------------------------------ hero: training and proof */
+
+function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | null; running: boolean; step?: string; error?: string; onTrain: () => void }) {
+  const { width } = useWindowDimensions();
+  if (!model) {
+    return (
+      <Card style={{ backgroundColor: colors.sidebar, borderColor: colors.sidebar }}>
+        <View style={{ flexDirection: width < WIDE ? 'column' : 'row', gap: space(6), alignItems: width < WIDE ? 'flex-start' : 'center' }}>
+          <View style={{ flex: 1, gap: space(2) }}>
+            <Text style={[font.title, { color: '#fff' }]}>Train your Chess twin</Text>
+            <Text style={[font.body, { color: colors.sidebarText, lineHeight: 22 }]}>
+              The base network learned how people at every rating choose moves from 1.5 million Lichess positions. Training your twin fine-tunes a
+              personal layer on every move you've played and gives it a memory of your openings. Your newest games are kept aside to check how well
+              it learned you.
+            </Text>
+            {running && <Text style={{ color: colors.lime, fontWeight: '600' }}>{step ?? 'Training…'}</Text>}
+            {error && <Text style={{ color: '#FFB4A6' }}>{error}</Text>}
+          </View>
+          <Button title={running ? 'Training…' : 'Train my twin'} icon="cpu" onPress={onTrain} disabled={running} />
+        </View>
+      </Card>
+    );
+  }
+  const gain = model.twin_top1_pct - model.generic_top1_pct;
+  return (
+    <Card style={{ padding: 0, overflow: 'hidden' }}>
+      <View style={{ flexDirection: width < WIDE ? 'column' : 'row' }}>
+        <View style={[styles.heroLeft, width < WIDE && { width: '100%' }]}>
+          <Tag label="Neural network · fine-tuned on you" tone="lime" />
+          <Text style={[font.title, { color: '#fff', marginTop: space(2) }]}>Your twin guesses your move {model.twin_top1_pct}% of the time</Text>
+          <Text style={[font.body, { color: colors.sidebarText, lineHeight: 22 }]}>
+            Tested on your {model.holdout_games} newest games ({model.holdout_positions.toLocaleString()} moves), which it never trained on. A generic model of a{' '}
+            {model.rating} player guesses {model.generic_top1_pct}%.
+          </Text>
+          <View style={{ gap: space(2), marginTop: space(2) }}>
+            <Meter label="Your twin" value={model.twin_top1_pct} color={colors.lime} />
+            <Meter label={`Typical ${model.rating} player`} value={model.generic_top1_pct} color={colors.sidebarMuted} />
+          </View>
+          <Text style={[font.tiny, { color: colors.sidebarMuted, marginTop: space(2) }]}>
+            {gain > 0 ? `+${gain.toFixed(1)} points from learning you: ` : ''}the personal layer alone gets {model.layer_top1_pct}%, and your opening memory
+            ({model.memory_positions.toLocaleString()} positions) adds the rest. Trained on {model.positions.toLocaleString()} of your moves from {model.games} games,{' '}
+            {new Date(model.trained_at).toLocaleDateString()}.
+          </Text>
+          <Pressable onPress={onTrain} disabled={running} accessibilityRole="button">
+            <Text style={{ color: colors.lime, fontWeight: '700', marginTop: space(1) }}>{running ? step ?? 'Retraining…' : 'Retrain with my latest games →'}</Text>
+          </Pressable>
+        </View>
+        <View style={{ flex: 1, padding: space(5), gap: space(3) }}>
+          {model.traits.length > 0 && (
+            <View style={{ gap: space(2), marginBottom: space(2) }}>
+              <Text style={font.h2}>What the network learned about you</Text>
+              <Text style={font.small}>Compared with a typical {model.rating} player in the same positions, you choose:</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+                {model.traits.slice(0, 6).map((t) => (
+                  <View key={t.trait} style={[styles.trait, { backgroundColor: t.factor >= 1 ? colors.limeSoft : colors.infoSoft }]}>
+                    <Text style={[font.body, { fontWeight: '800', color: t.factor >= 1 ? colors.limeInk : colors.info }]}>
+                      {t.factor >= 1 ? `${t.factor.toFixed(1)}×` : `${t.factor.toFixed(2)}×`}
+                    </Text>
+                    <Text style={[font.small, { color: colors.ink }]}>
+                      {t.label.toLowerCase()} {t.factor >= 1 ? '(more often)' : '(less often)'}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+          <Text style={font.h2}>Your signature moves</Text>
+          <Text style={font.small}>Positions where your twin learned you'd play differently from a typical {model.rating} player.</Text>
+          {model.signature.length === 0 ? (
+            <Text style={font.small}>No strongly personal moves found yet; your choices look like a typical player's at your rating.</Text>
+          ) : (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(4) }}>
+              {model.signature.slice(0, 4).map((s) => (
+                <Pressable
+                  key={`${s.game_id}-${s.ply}`}
+                  onPress={() => router.push({ pathname: '/game', params: { id: String(s.game_id), ply: String(s.ply) } })}
+                  style={(st) => [{ gap: space(1.5), width: 140 }, hovered(st) && { opacity: 0.85 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Signature move ${s.san}`}
+                >
+                  <Board fen={s.fen} size={140} orientation={s.fen.split(' ')[1] === 'w' ? 'white' : 'black'} />
+                  <Text style={[font.body, { fontWeight: '800' }]}>
+                    {Math.ceil(s.ply / 2)}
+                    {s.ply % 2 ? '.' : '...'} {s.san}
+                  </Text>
+                  <Text style={font.tiny}>
+                    You played it {s.times}× here · a typical player: {s.generic_pct}% (prefers {s.generic_choice})
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+      </View>
+    </Card>
+  );
+}
+
+/** How the learned style differs between the older and newer half of the player's games. */
+function Evolution({ ev, rating }: { ev: NonNullable<TwinInfo['evolution']>; rating: number }) {
+  const d = (x: string) => new Date(`${x}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return (
+    <Card
+      title="How your style has changed"
+      icon="clock"
+      subtitle={`The personal layer trained separately on your older games (${d(ev.older.from)} – ${d(ev.older.to)}) and newer games (${d(ev.newer.from)} – ${d(ev.newer.to)}). Numbers are how often you choose each kind of move compared with a typical ${rating} player in the same positions.`}
+    >
+      <View style={{ gap: space(3) }}>
+        {ev.changes.map((c) => {
+          const up = c.now > c.then;
+          return (
+            <View key={c.trait} style={{ flexDirection: 'row', alignItems: 'center', gap: space(3), flexWrap: 'wrap' }}>
+              <Text style={[font.body, { flex: 1, minWidth: 200, fontWeight: '600' }]}>{c.label}</Text>
+              <Text style={[font.body, { color: colors.muted, fontVariant: ['tabular-nums'] }]}>{c.then.toFixed(2)}×</Text>
+              <Icon name={up ? 'arrow-up-right' : 'arrow-down-right'} color={up ? colors.good : colors.info} />
+              <Text style={[font.body, { fontWeight: '800', fontVariant: ['tabular-nums'] }]}>{c.now.toFixed(2)}×</Text>
+              <Text style={[font.small, { width: 120 }]}>{up ? 'more than before' : 'less than before'}</Text>
+            </View>
+          );
+        })}
+      </View>
+    </Card>
+  );
+}
+
+function Meter({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Text style={{ color: colors.sidebarText, fontSize: 13 }}>{label}</Text>
+        <Text style={{ color: '#fff', fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}%</Text>
+      </View>
+      <View style={{ height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.1)' }}>
+        <View style={{ height: 8, borderRadius: 4, width: `${Math.min(100, value * 1.6)}%`, backgroundColor: color }} />
+      </View>
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ play against the twin */
+
+function PlayTwin({ username, model }: { username: string; model: TwinInfo | null }) {
+  const { width } = useWindowDimensions();
+  const wide = width >= 1100;
+  const size = Math.min(wide ? 440 : width - 48, 480);
+  const game = useRef(new Chess());
+  const [fen, setFen] = useState(game.current.fen());
+  const [me, setMe] = useState<Color>('white');
+  const [mode, setMode] = useState<'like' | 'best'>('like');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [last, setLast] = useState<string | null>(null);
+  const [sans, setSans] = useState<string[]>([]);
+  const [thinking, setThinking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showThoughts, setShowThoughts] = useState(true);
+  const [spar, setSpar] = useState<string | null>(null);
+  const [fenDraft, setFenDraft] = useState('');
+  const style = useQuery({ queryKey: ['style', username], queryFn: () => api.style(username) });
+  const weakSpots = (style.data?.plan.focus ?? []).filter((f) => f.drills);
+  const turn: Color = game.current.turn() === 'w' ? 'white' : 'black';
+  const over = game.current.isGameOver();
+  const pred = useQuery({
+    queryKey: ['twin-predict', username, fen, model?.trained_at],
+    queryFn: () => api.twinPredict(username, fen),
+    enabled: showThoughts && !over,
+  });
+
+  const sync = () => {
+    setFen(game.current.fen());
+    setSans(game.current.history());
+  };
+
+  const twinPlays = async () => {
+    setThinking(true);
+    setError(null);
+    try {
+      const r = await api.twinMove(username, game.current.fen(), mode === 'like' ? 1 : 0.3);
+      if (!r.game_over) {
+        const u = r.move.uci;
+        game.current.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: (u[4] as 'q') ?? undefined });
+        setLast(u);
+        sync();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setThinking(false);
+    }
+  };
+
+  const reset = (color: Color, startFen?: string, label?: string) => {
+    game.current = startFen ? new Chess(startFen.split(' ').length === 4 ? `${startFen} 0 1` : startFen) : new Chess();
+    setSpar(label ?? null);
+    setMe(color);
+    setLast(null);
+    setSelected(null);
+    sync();
+    const toMove: Color = game.current.turn() === 'w' ? 'white' : 'black';
+    if (toMove !== color) setTimeout(twinPlays, 50);
+  };
+
+  /** Start from a real position from your games where you went wrong, against your twin's best version. */
+  const sparFrom = async (dimension: string, value: string, title: string) => {
+    setError(null);
+    try {
+      const drills = await api.drills(username, { dimension, value, limit: 30 });
+      if (!drills.length) return setError(`No positions from your games for “${title}” yet.`);
+      const d = drills[Math.floor(Math.random() * drills.length)];
+      setMode('best');
+      reset(d.color, d.fen, `${title}: from your game vs ${d.opponent} (${d.date}). You played ${d.played_san} here; the engine preferred ${d.best_san}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const undo = () => {
+    game.current.undo();
+    if (game.current.turn() !== (me === 'white' ? 'w' : 'b')) game.current.undo();
+    setLast(null);
+    sync();
+  };
+
+  const onSquare = (sq: string) => {
+    if (thinking || over || turn !== me) return;
+    const piece = game.current.get(sq as Square);
+    if (!selected || (piece && piece.color === game.current.turn())) {
+      if (piece && piece.color === game.current.turn()) setSelected(sq);
+      return;
+    }
+    try {
+      const m = game.current.move({ from: selected, to: sq, promotion: 'q' });
+      setLast(m.from + m.to);
+      setSelected(null);
+      sync();
+      if (!game.current.isGameOver()) setTimeout(twinPlays, 250);
+    } catch {
+      setSelected(null);
+    }
+  };
+
+  const result = over ? (game.current.isCheckmate() ? (turn === me ? 'Your twin wins by checkmate.' : 'You checkmated your twin!') : 'Draw.') : null;
+  const moves: TwinMoveOption[] = pred.data?.moves.slice(0, 5) ?? [];
+  const arrows = showThoughts && moves[0] && !over ? [{ from: moves[0].uci.slice(0, 2), to: moves[0].uci.slice(2, 4), color: colors.lime }] : [];
+
+  return (
+    <Card title="Play your twin" icon="play-circle" subtitle={model ? 'It plays your openings and makes your kind of decisions, mistakes included.' : 'Train your twin first: until then you play a generic model of a player at your rating.'}>
+      <View style={{ flexDirection: wide ? 'row' : 'column', gap: space(5), alignItems: 'flex-start' }}>
+        <View style={{ gap: space(3) }}>
+          <Board fen={fen} size={size} orientation={me} lastMove={last} selected={selected} onSquarePress={onSquare} arrows={arrows} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), alignItems: 'center' }}>
+            <Button title="New game as White" kind="secondary" onPress={() => reset('white')} />
+            <Button title="New game as Black" kind="secondary" onPress={() => reset('black')} />
+            <Button title="Undo" kind="secondary" icon="corner-up-left" onPress={undo} disabled={!sans.length || thinking} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: space(2), maxWidth: size }}>
+            <TextInput
+              value={fenDraft}
+              onChangeText={setFenDraft}
+              placeholder="Paste a position (FEN) to see what you'd play"
+              placeholderTextColor={colors.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.fenInput}
+              accessibilityLabel="Position in FEN"
+            />
+            <Button
+              title="Load"
+              kind="secondary"
+              disabled={!fenDraft.trim()}
+              onPress={() => {
+                try {
+                  const c = new Chess(fenDraft.trim());
+                  const side: Color = c.turn() === 'w' ? 'white' : 'black';
+                  game.current = c;
+                  setMe(side);
+                  setSpar('Your position: you to move. The panel shows what you would likely play.');
+                  setLast(null);
+                  setSelected(null);
+                  setShowThoughts(true);
+                  sync();
+                  setError(null);
+                } catch {
+                  setError('That is not a valid FEN position.');
+                }
+              }}
+            />
+          </View>
+          {weakSpots.length > 0 && (
+            <View style={{ gap: space(2), maxWidth: size }}>
+              <Text style={font.tiny}>Spar from one of your weak spots (a real position from your games, against your twin's best version)</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+                {weakSpots.map((w) => (
+                  <Button key={w.title} title={w.title} kind="secondary" icon="target" onPress={() => sparFrom(w.drills!.dimension, w.drills!.value, w.title)} />
+                ))}
+              </View>
+            </View>
+          )}
+        </View>
+        <View style={{ flex: 1, gap: space(4), minWidth: 280, alignSelf: 'stretch' }}>
+          <View style={styles.statusBox}>
+            <Icon name={over ? 'flag' : thinking ? 'loader' : turn === me ? 'user' : 'cpu'} color={colors.accent} />
+            <Text style={[font.body, { fontWeight: '700', flex: 1 }]}>
+              {result ?? (thinking ? 'Your twin is thinking…' : turn === me ? 'Your move: tap a piece, then a square.' : 'Your twin to move.')}
+            </Text>
+          </View>
+          {error && <ErrorBox error={error} />}
+          {spar && <Text style={[font.small, { color: colors.ink }]}>{spar}</Text>}
+          <View style={{ gap: space(2) }}>
+            <Text style={font.tiny}>Twin plays</Text>
+            <Segmented
+              options={[
+                { label: 'Like you (mistakes included)', value: 'like' },
+                { label: 'Your best version', value: 'best' },
+              ]}
+              value={mode}
+              onChange={setMode}
+            />
+          </View>
+          <View style={{ gap: space(2) }}>
+            <Pressable onPress={() => setShowThoughts(!showThoughts)} accessibilityRole="switch" accessibilityState={{ checked: showThoughts }} style={{ flexDirection: 'row', gap: space(2), alignItems: 'center' }}>
+              <Icon name={showThoughts ? 'check-square' : 'square'} color={colors.accent} />
+              <Text style={[font.body, { fontWeight: '600' }]}>
+                Show what {turn === me ? 'you would' : 'your twin would'} likely play here
+              </Text>
+            </Pressable>
+            {showThoughts && !over && (
+              <View style={{ gap: space(2) }}>
+                {moves.map((m) => (
+                  <View key={m.uci} style={{ gap: 3 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                      <Text style={[font.body, { fontWeight: '700' }]}>{m.san}</Text>
+                      <Text style={font.tiny}>
+                        twin {m.pct}% · typical {m.generic_pct}%
+                      </Text>
+                    </View>
+                    <View style={styles.barTrack}>
+                      <View style={[styles.bar, { width: `${Math.max(1, m.pct)}%`, backgroundColor: colors.accent }]} />
+                    </View>
+                    <View style={[styles.barTrack, { height: 4 }]}>
+                      <View style={[styles.bar, { height: 4, width: `${Math.max(1, m.generic_pct)}%`, backgroundColor: colors.faint }]} />
+                    </View>
+                  </View>
+                ))}
+                <Text style={font.tiny}>
+                  Dark bar: your twin. Grey bar: a typical player at your rating.
+                  {pred.data?.memory_visits ? ` You've reached this exact position ${pred.data.memory_visits}× before, so your twin also remembers what you played.` : ''}
+                </Text>
+              </View>
+            )}
+          </View>
+          {sans.length > 0 && (
+            <Text style={[font.mono, { lineHeight: 20 }]}>
+              {sans.map((s, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${s}` : s)).join(' ')}
+            </Text>
+          )}
+        </View>
+      </View>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ style report and plan */
+
+function StyleSection({ username }: { username: string }) {
+  const { width } = useWindowDimensions();
+  const narrow = width < WIDE + 200;
+  const q = useQuery({ queryKey: ['style', username], queryFn: () => api.style(username) });
+  if (q.isLoading) return <Card title="Your style, in words" subtitle="Reading your games…" />;
+  if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
+  const s = q.data!;
+  return (
+    <>
+      <View style={[styles.row, narrow && { flexDirection: 'column' }]}>
+        <Card style={{ flex: 1.3 }} title="Your style, in words" icon="feather" right={<Tag label={s.report.mode === 'llm' ? 'AI-written · numbers checked' : 'Written from your statistics'} tone="lime" />}>
+          <Markdown text={s.report.text} />
+          {s.report.note && <Text style={[font.tiny, { marginTop: space(3) }]}>{s.report.note}</Text>}
+        </Card>
+        <Glance f={s.facts} />
+      </View>
+      <Text style={[font.title, { marginTop: space(2) }]}>How to improve</Text>
+      <View style={[styles.row, narrow && { flexDirection: 'column' }]}>
+        <Card style={{ flex: 1 }} title="Lean into your strengths" icon="trending-up" subtitle={s.plan.strengths.length ? `You do well in ${s.plan.strengths.join(', ')}. These openings lead there.` : 'New openings that fit how you already play.'}>
+          {s.plan.lean_into_strengths.length === 0 ? (
+            <Text style={font.small}>No new openings to suggest yet: your current repertoire already covers your strengths.</Text>
+          ) : (
+            <View style={{ gap: space(3) }}>{s.plan.lean_into_strengths.map((o) => <OpeningCard key={o.name} o={o} />)}</View>
+          )}
+        </Card>
+        <Card style={{ flex: 1 }} title="Work on your weak spots" icon="target" subtitle={s.plan.weaknesses.length ? `Your tested weak spots: ${s.plan.weaknesses.join(', ')}.` : 'What to practice next.'}>
+          <View style={{ gap: space(3) }}>
+            {s.plan.focus.map((x) => (
+              <View key={x.title} style={styles.focus}>
+                <Text style={[font.body, { fontWeight: '700' }]}>{x.title}</Text>
+                <Text style={font.small}>{x.detail}</Text>
+                {x.drills && (
+                  <Button
+                    title="Practice positions from your games"
+                    kind="link"
+                    onPress={() => router.push({ pathname: '/drill', params: { dimension: x.drills!.dimension, value: x.drills!.value, title: x.title } })}
+                  />
+                )}
+              </View>
+            ))}
+            {s.plan.train_weaknesses.map((o) => (
+              <OpeningCard key={o.name} o={o} training />
+            ))}
+            {s.plan.focus.length === 0 && s.plan.train_weaknesses.length === 0 && <Text style={font.small}>No tested weak spots yet.</Text>}
+          </View>
+        </Card>
+      </View>
+    </>
+  );
+}
+
+function OpeningCard({ o, training }: { o: OpeningSuggestion; training?: boolean }) {
+  return (
+    <View style={styles.opening}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), alignItems: 'center' }}>
+        <Text style={[font.body, { fontWeight: '800' }]}>{o.name}</Text>
+        <Tag label={`as ${o.side}`} />
+        {training && <Tag label="for practice" tone="warn" />}
+      </View>
+      <Text style={font.mono}>{o.moves}</Text>
+      <Text style={font.small}>
+        {o.why[0].toUpperCase() + o.why.slice(1)}. Picked because {o.reasons.join(', and ')}.
+      </Text>
+    </View>
+  );
+}
+
+function Glance({ f }: { f: StyleFacts }) {
+  const sharp = f.tension.find((t) => t.tension === 'sharp')?.share_pct ?? 0;
+  const calm = f.tension.find((t) => t.tension === 'calm')?.share_pct ?? 0;
+  return (
+    <Card style={{ flex: 1 }} title="At a glance" icon="bar-chart-2">
+      <View style={{ gap: space(4) }}>
+        <Row label="First move as White" value={f.first_move_as_white.map((m) => `1.${m.move} ${m.pct}%`).join(' · ') || '—'} />
+        <Row label="Against 1.e4" value={f.reply_to_e4.map((m) => `${m.move} ${m.pct}%`).join(' · ') || '—'} />
+        <Row label="Against 1.d4" value={f.reply_to_d4.map((m) => `${m.move} ${m.pct}%`).join(' · ') || '—'} />
+        <View style={{ gap: space(1.5) }}>
+          <Text style={font.tiny}>Pawn structures you play in</Text>
+          {f.structures.slice(0, 4).map((s) => (
+            <View key={s.structure} style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+              <Text style={[font.small, { width: 150, color: colors.ink }]}>{s.label}</Text>
+              <View style={[styles.barTrack, { flex: 1 }]}>
+                <View style={[styles.bar, { width: `${s.share_pct}%`, backgroundColor: colors.accent }]} />
+              </View>
+              <Text style={[font.tiny, { width: 42, textAlign: 'right' }]}>{s.share_pct}%</Text>
+            </View>
+          ))}
+        </View>
+        <Row label="Character" value={`${sharp}% sharp · ${calm}% calm · ${f.captures_pct}% captures · ${f.checks_pct}% checks`} />
+        <Row label="Castling" value={`kingside ${f.castling.kingside ?? 0}% · queenside ${f.castling.queenside ?? 0}% · none ${f.castling.none ?? 0}%`} />
+        <View style={{ gap: space(1.5) }}>
+          <Text style={font.tiny}>Endgames ({f.endgame_reached_pct}% of games reach one)</Text>
+          {f.endgames.slice(0, 4).map((e) => (
+            <View key={e.type} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={[font.small, { color: colors.ink }]}>{e.type}</Text>
+              <Text style={font.small}>
+                {e.games} games · {e.score_pct ?? '—'}% score
+              </Text>
+            </View>
+          ))}
+        </View>
+        <Row label="Time trouble" value={`${f.time_trouble_pct}% of games${f.time_trouble_score_pct != null ? ` (you score ${f.time_trouble_score_pct}% in them)` : ''}`} />
+      </View>
+    </Card>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={{ gap: 2 }}>
+      <Text style={font.tiny}>{label}</Text>
+      <Text style={[font.body, { fontWeight: '600' }]}>{value}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', gap: space(4), alignItems: 'flex-start' },
+  heroLeft: { width: 420, backgroundColor: colors.sidebar, padding: space(6), gap: space(2) },
+  trait: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingHorizontal: space(3), paddingVertical: space(2), borderRadius: radius.md },
+  fenInput: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    paddingHorizontal: space(3),
+    paddingVertical: space(2.5),
+    fontSize: 13,
+    color: colors.ink,
+    backgroundColor: colors.bg,
+  },
+  statusBox: { flexDirection: 'row', alignItems: 'center', gap: space(3), padding: space(3.5), borderRadius: radius.md, backgroundColor: colors.limeSoft },
+  barTrack: { height: 8, borderRadius: 4, backgroundColor: colors.neutralSoft, overflow: 'hidden' },
+  bar: { height: 8, borderRadius: 4 },
+  focus: { gap: 3, padding: space(3.5), borderRadius: radius.md, borderWidth: 1, borderColor: colors.line },
+  opening: { gap: space(1.5), padding: space(3.5), borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
+});

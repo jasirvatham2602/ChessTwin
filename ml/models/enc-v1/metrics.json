@@ -1,0 +1,71 @@
+{
+  "final": {
+    "mistake_auc": 0.7487309976646536,
+    "mistake_rate": 0.12429532642298599,
+    "mean_predicted_mistake": 0.1258317232131958,
+    "mistake_calibration_error": 0.004761325229443263,
+    "win_brier": 0.022025270387530327,
+    "win_brier_baseline": 0.08510269224643707,
+    "epoch": 4,
+    "train_loss": 0.8732712572126387,
+    "seconds": 602.7
+  },
+  "rating_only_mistake_auc": 0.5473896031588859,
+  "history": [
+    {
+      "mistake_auc": 0.7060419868310476,
+      "mistake_rate": 0.12429532642298599,
+      "mean_predicted_mistake": 0.10576727986335754,
+      "mistake_calibration_error": 0.018913003034312224,
+      "win_brier": 0.03497904911637306,
+      "win_brier_baseline": 0.08510269224643707,
+      "epoch": 1,
+      "train_loss": 0.9500281611292855,
+      "seconds": 592.9
+    },
+    {
+      "mistake_auc": 0.7120471547017759,
+      "mistake_rate": 0.12429532642298599,
+      "mean_predicted_mistake": 0.14124204218387604,
+      "mistake_calibration_error": 0.01694670643687955,
+      "win_brier": 0.038849156349897385,
+      "win_brier_baseline": 0.08510269224643707,
+      "epoch": 2,
+      "train_loss": 0.9045459219188535,
+      "seconds": 591.4
+    },
+    {
+      "mistake_auc": 0.73985155317057,
+      "mistake_rate": 0.12429532642298599,
+      "mean_predicted_mistake": 0.12520559132099152,
+      "mistake_calibration_error": 0.003855582984368609,
+      "win_brier": 0.02494681626558304,
+      "win_brier_baseline": 0.08510269224643707,
+      "epoch": 3,
+      "train_loss": 0.8877775460490817,
+      "seconds": 588.6
+    },
+    {
+      "mistake_auc": 0.7487309976646536,
+      "mistake_rate": 0.12429532642298599,
+      "mean_predicted_mistake": 0.1258317232131958,
+      "mistake_calibration_error": 0.004761325229443263,
+      "win_brier": 0.022025270387530327,
+      "win_brier_baseline": 0.08510269224643707,
+      "epoch": 4,
+      "train_loss": 0.8732712572126387,
+      "seconds": 602.7
+    }
+  ],
+  "args": {
+    "data": "/home/claude/lichess/data",
+    "out": "/home/claude/lichess/runs/enc-v1",
+    "epochs": "4",
+    "batch_size": "512",
+    "lr": "0.001",
+    "arch": "cnn",
+    "channels": "48",
+    "blocks": "4",
+    "seed": "0"
+  }
+}
