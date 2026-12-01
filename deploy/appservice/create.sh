@@ -18,6 +18,13 @@ curl -fsI -H "Authorization: Bearer $token" -H "$accept" "https://ghcr.io/v2/$re
 
 sub=$(az account show --query name -o tsv)
 echo "Subscription: $sub"
+# Cloud Shell can start in a subscription that isn't yours (a university's, for example).
+if [ "$sub" != "${SUBSCRIPTION:-Azure for Students}" ]; then
+  echo "That isn't \"${SUBSCRIPTION:-Azure for Students}\". Nothing created. Switch with:" >&2
+  echo "  az account set --subscription \"${SUBSCRIPTION:-Azure for Students}\"" >&2
+  echo "To use another one on purpose, put SUBSCRIPTION=\"its name\" before the command." >&2
+  exit 1
+fi
 echo "Will create: resource group '$group', a B1 plan (about \$12.41 a month) and the site '$name' in $region."
 read -rp "Type yes to create them: " ok
 [ "$ok" = yes ] || { echo "Nothing created."; exit 1; }

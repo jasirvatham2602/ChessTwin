@@ -15,7 +15,13 @@ GitHub builds and tests the container (`.github/workflows/image.yml`); Azure dow
 
 ## 2. Find an allowed region
 
-Student subscriptions can often use only some regions. In Azure Cloud Shell (Bash):
+In Azure Cloud Shell (Bash), first switch to your own subscription; Cloud Shell can start in your university's:
+
+```text
+az account set --subscription "Azure for Students"
+```
+
+Student subscriptions can often use only some regions:
 
 ```text
 az policy assignment list --disable-scope-strict-match --query "[].{name:displayName, parameters:parameters}" -o json
