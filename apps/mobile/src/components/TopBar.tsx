@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View, type HostInstance } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View, type HostInstance } from 'react-native';
 
 import { api, PLATFORM_LABEL, platformOf, type Player } from '@/lib/api';
 import { hovered } from '@/lib/format';
@@ -76,10 +76,16 @@ export function TopBar({ range }: { range: boolean }) {
   );
 }
 
+async function signOut() {
+  await fetch('/logout', { method: 'POST', redirect: 'manual' }).catch(() => {});
+  window.location.assign('/login');
+}
+
 function PlayerMenu({ player, close }: { player: Player | undefined; close: () => void }) {
   const { setUsername } = usePlayer();
   const qc = useQueryClient();
   const [armed, setArmed] = useState(false);
+  const session = useQuery({ queryKey: ['session'], queryFn: api.session, enabled: Platform.OS === 'web', staleTime: Infinity, retry: false });
   const refresh = useMutation({
     mutationFn: () => api.startImport(player!.handle, {}),
     onSuccess: (p) => qc.setQueryData(['player', p.handle], p),
@@ -135,6 +141,7 @@ function PlayerMenu({ player, close }: { player: Player | undefined; close: () =
         }}
       />
       <MenuItem icon="shield" label="Privacy policy" onPress={() => (close(), router.push('/privacy'))} />
+      {session.data?.sign_in && <MenuItem icon="log-out" label="Sign out" onPress={signOut} />}
       {player && (
         <MenuItem
           icon="trash-2"

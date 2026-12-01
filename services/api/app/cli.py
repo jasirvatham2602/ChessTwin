@@ -36,6 +36,16 @@ def main() -> None:
     an.add_argument("--depth", type=int, default=None)
     va = sub.add_parser("validate", help="check findings from older games against the newest games")
     va.add_argument("handle")
+    ce = sub.add_parser("coach-eval", help="grade the coach on ~50 questions built from a player's own statistics")
+    ce.add_argument("handle")
+    ce.add_argument("--limit", type=int, default=None)
+    ce.add_argument("--out", type=Path, default=None, help="save every question, answer and grade as JSON")
+    bi = sub.add_parser("bench-import", help="time a live Lichess import and compare the totals with Lichess's own")
+    bi.add_argument("username")
+    bi.add_argument("--max", type=int, default=5000)
+    ac = sub.add_parser("accuracy-check", help="compare per-game accuracy with Lichess's own figures for analyzed games")
+    ac.add_argument("username")
+    ac.add_argument("--games", type=int, default=100)
     fil = sub.add_parser("file", help="import games from a Lichess NDJSON export file")
     fil.add_argument("path", type=Path)
     fil.add_argument("username")
@@ -67,6 +77,31 @@ def main() -> None:
             verdict = {True: "holds up", False: "doesn't hold", None: "too few newer moves"}[f["holds_up"]]
             print(f"  {f['kind']:9} {f['label']:32} older {f['train_diff']:+.2f}  newer {f['test_diff'] if f['test_diff'] is not None else '-'}  {verdict}")
         print(f"{r['held_up']} of {r['checked']} findings hold up in the newer games.")
+    elif args.cmd == "coach-eval":
+        from .services import coach_eval
+
+        s = SessionLocal()
+        p = find_player(s, args.handle)
+        if p is None:
+            raise SystemExit(f"No player '{args.handle}'. Import games first.")
+
+        def show(i, n, g):
+            mark = "pass" if g["passed"] else "FAIL"
+            print(f"[{i:2}/{n}] {mark}  {g['question']}" + ("" if g["passed"] else f"\n         {'; '.join(g['problems'])}"), flush=True)
+
+        r = coach_eval.run(s, p, args.limit, show)
+        print(f"\n{r['mode']} coach: {r['passed']} of {r['cases']} passed ({r['pct']}%). By category: {r['by_category']}")
+        if args.out:
+            args.out.write_text(json.dumps(r, indent=2))
+            print(f"saved {args.out}")
+    elif args.cmd == "bench-import":
+        from .services import live_checks
+
+        live_checks.bench_import(SessionLocal, args.username, args.max)
+    elif args.cmd == "accuracy-check":
+        from .services import live_checks
+
+        live_checks.accuracy_check(SessionLocal, args.username, args.games)
     elif args.cmd == "analyze":
         s = SessionLocal()
         p = find_player(s, args.handle)

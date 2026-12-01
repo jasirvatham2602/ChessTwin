@@ -11,6 +11,7 @@
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.33",
     "expo-splash-screen": "~58.0.15",
+    "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -30,7 +31,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "build:web": "expo export --platform web"
+    "build:web": "expo export --platform web",
+    "phone": "sh ../../scripts/phone.sh"
   },
   "private": true
 }

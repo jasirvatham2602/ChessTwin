@@ -4,6 +4,11 @@ Findings are computed from the player's older games only (by date), then re-meas
 newest games, which the analysis never saw. A finding "holds up" if the newer games show a
 difference in the same direction. Under pure noise about half would, so the share that holds
 up, and how far above one half it is, measures whether the method finds real patterns.
+
+Baseline: the same check for every kind of position with enough moves, taking the direction of the raw
+difference with none of the statistical filters (bootstrap range, false-discovery control, minimum
+effect, re-test against weaknesses). If the filtered findings hold up more often than these raw
+differences, the filters are doing their job.
 """
 
 import random
@@ -13,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Game, Player
-from .insights import SEED, _compare, active_dimensions, analyze_moves, load_move_rows
+from .insights import MIN_GAMES, MIN_MOVES, SEED, _compare, active_dimensions, analyze_moves, load_move_rows
 
 MIN_TEST_MOVES = 30
 
@@ -74,6 +79,15 @@ def validate(session: Session, player: Player, train_fraction: float = 0.8) -> d
                 holds_up=holds,
             )
         )
+    # Baseline: every group with enough moves in the older games, direction of the raw difference.
+    naive_checked = naive_held = 0
+    for g in found:
+        if g.diff is None or g.games < MIN_GAMES or g.moves < MIN_MOVES or abs(g.diff) < 1e-9:
+            continue
+        t = _compare(test_rows, g.dimension, g.value, active_dimensions()[g.dimension][g.value], set(), rng)
+        if t and t.moves >= MIN_TEST_MOVES and t.diff is not None:
+            naive_checked += 1
+            naive_held += (t.diff > 0) == (g.diff > 0)
     checked = [f for f in out if f.holds_up is not None]
     held = sum(f.holds_up for f in checked)
     first, last = games[0].played_at, games[-1].played_at
@@ -89,4 +103,5 @@ def validate(session: Session, player: Player, train_fraction: float = 0.8) -> d
         "findings": [f.__dict__ for f in out],
         "held_up": held,
         "checked": len(checked),
+        "baseline": {"checked": naive_checked, "held_up": naive_held, "chance_pct": 50},
     }

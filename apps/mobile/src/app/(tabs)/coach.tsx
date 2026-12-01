@@ -8,6 +8,7 @@ import { TopBar } from '@/components/TopBar';
 import { Button, Card, ErrorBox, Icon } from '@/components/ui';
 import { api, type ChatMessage, type ChatReply } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
+import { loadItem, saveItem } from '@/lib/storage';
 import { colors, font, radius, space } from '@/lib/theme';
 
 const SUGGESTIONS = [
@@ -26,12 +27,7 @@ interface Turn extends ChatMessage {
 }
 
 function loadConsent(): boolean {
-  if (Platform.OS !== 'web') return false;
-  try {
-    return globalThis.localStorage?.getItem(CONSENT_KEY) === 'yes';
-  } catch {
-    return false;
-  }
+  return loadItem(CONSENT_KEY) === 'yes';
 }
 
 export default function Coach() {
@@ -74,11 +70,7 @@ export default function Coach() {
 
   const agree = () => {
     setConsent(true);
-    if (Platform.OS === 'web') {
-      try {
-        globalThis.localStorage?.setItem(CONSENT_KEY, 'yes');
-      } catch {}
-    }
+    saveItem(CONSENT_KEY, 'yes');
   };
 
   if (!username) return <NeedsPlayer />;
@@ -220,7 +212,7 @@ const styles = StyleSheet.create({
   content: { padding: space(6), paddingTop: space(4), alignItems: 'center', paddingBottom: space(8) },
   inner: { width: '100%', maxWidth: 880, gap: space(4) },
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
-  suggestion: { backgroundColor: colors.limeSoft, borderRadius: radius.md, paddingHorizontal: space(3.5), paddingVertical: space(2.5) },
+  suggestion: { maxWidth: '100%', backgroundColor: colors.limeSoft, borderRadius: radius.md, paddingHorizontal: space(3.5), paddingVertical: space(2.5) },
   turnRow: { flexDirection: 'row', gap: space(3), alignItems: 'flex-start' },
   spark: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
   bubble: { padding: space(4), borderRadius: radius.lg, maxWidth: '100%' },

@@ -1,9 +1,18 @@
 import json
+import tempfile
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
+
+from app.config import Settings, settings
+
+# Use the built-in defaults, whatever is in .env or the shell: tests must never spend a real OpenAI key,
+# load the real models or touch the real database. This has to run before app.db creates its engine.
+for _name, _field in Settings.model_fields.items():
+    setattr(settings, _name, _field.get_default(call_default_factory=True))
+settings.database_url = f"sqlite:///{Path(tempfile.mkdtemp()) / 'unused.db'}"
 
 from app import db as db_module
 from app.db import get_session, init_db, make_engine
@@ -50,6 +59,7 @@ def client(session_factory, loaded, monkeypatch):
 
     app.dependency_overrides[get_session] = _get_session
     monkeypatch.setattr(db_module, "run_migrations", lambda *a, **k: None)
+    monkeypatch.setattr(db_module, "mark_interrupted_jobs", lambda *a, **k: 0)  # would use the real engine
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
@@ -58,6 +68,4 @@ def client(session_factory, loaded, monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_bundled_policy(monkeypatch):
     """Tests opt in to the Chess twin's network explicitly (see test_twin.with_policy)."""
-    from app.config import settings
-
     monkeypatch.setattr(settings, "policy_path", "")

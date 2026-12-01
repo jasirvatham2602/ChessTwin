@@ -39,7 +39,8 @@
           "imageWidth": 180,
           "backgroundColor": "#F6F4EF"
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "scheme": "repertoirecoach",
     "experiments": {

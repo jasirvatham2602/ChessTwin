@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Game, Move, Player, TwinModel
+from . import blunder
 from .peer import encode_board, encode_rating
 from .twin_features import N_TRAITS, TRAITS, move_features, phase
 
@@ -227,6 +228,42 @@ def _pack_book(book: dict[str, Counter]) -> bytes:
     return zlib.compress(json.dumps({k: dict(v) for k, v in book.items()}).encode())
 
 
+# Material safety. The network can't calculate, so it overrates moves that simply hang material (in tests it
+# put ~10% of its probability on them, for a 2386 player who makes one in 0.65% of moves). Each twin learns,
+# on held-out games, how often its player really gives material away, and scales those moves to match.
+DEFAULT_SAFETY = {"f1": 0.6, "f3": 0.1}  # for twins trained before this existed, and for the generic player
+SAFETY_SAMPLE = 700
+
+
+def _safety_scale(loss: np.ndarray, safety: dict) -> np.ndarray:
+    return np.where(loss >= 3, safety["f3"], np.where(loss >= 1, safety["f1"], 1.0))
+
+
+def _calibrate_safety(boards: list[chess.Board], d: _Data, rows: np.ndarray, probs: np.ndarray) -> dict:
+    """How much to scale material-losing moves so the twin loses material as often as the player does."""
+    rng = np.random.default_rng(0)
+    pick = np.sort(rng.choice(len(rows), size=min(SAFETY_SAMPLE, len(rows)), replace=False)) if len(rows) else np.array([], dtype=int)
+    played = {"f1": 0, "f3": 0}
+    expected = {"f1": 0.0, "f3": 0.0}
+    for k in pick:
+        i = rows[k]
+        n = len(d.moves[i])
+        loss = np.array(blunder.losses(boards[i], d.moves[i]))
+        p = probs[k, :n]
+        band3, band1 = loss >= 3, (loss >= 1) & (loss < 3)
+        expected["f3"] += float(p[band3].sum())
+        expected["f1"] += float(p[band1].sum())
+        t = loss[d.target[i]]
+        played["f3"] += int(t >= 3)
+        played["f1"] += int(1 <= t < 3)
+    # Observed / predicted, shrunk toward the default when there are few examples.
+    out = {key: round(float(np.clip((played[key] + 3 * DEFAULT_SAFETY[key]) / (expected[key] + 3), 0.02, 1.0)), 3) for key in ("f1", "f3")}
+    n = max(1, len(pick))
+    out["played_pct"] = round(100 * played["f3"] / n, 2)
+    out["network_pct"] = round(100 * expected["f3"] / n, 2)
+    return out
+
+
 def train(session: Session, player: Player) -> TwinModel:
     """Fit the player's twin and store it. Seconds to a minute for a few hundred games."""
     if not policy_available():
@@ -270,6 +307,8 @@ def train(session: Session, player: Player) -> TwinModel:
     p_layer = _layer_probs(d, w, test)
     p_twin = _blend(p_layer, d, test, book)
     covered = sum(1 for i in test if d.keys[i] in book)
+    _status[player.id] = {"state": "running", "step": "Learning how often you give material away"}
+    safety = _calibrate_safety(boards, d, test, p_twin) if len(test) else dict(DEFAULT_SAFETY)
 
     def avg_prob(p: np.ndarray) -> float:
         return round(100 * math.exp(float(np.log(p[np.arange(len(test)), d.target[test]] + 1e-9).mean())), 1) if len(test) else 0.0
@@ -348,6 +387,7 @@ def train(session: Session, player: Player) -> TwinModel:
         "traits": traits,
         "evolution": evolution,
         "signature": signature,
+        "safety": safety,
     }
     with _lock:
         row = session.scalar(select(TwinModel).where(TwinModel.player_id == player.id))
@@ -413,6 +453,12 @@ def predict(model: TwinModel | None, fen: str, rating: int) -> dict:
     if board.is_game_over():
         return {"game_over": True, "result": board.result(), "moves": []}
     moves, p, pg = _distributions([board], model, rating)[0]
+    loss = np.array(blunder.losses(board, moves))
+    safety = ((model.metrics or {}).get("safety") if model is not None else None) or DEFAULT_SAFETY
+    p = p * _safety_scale(loss, safety)
+    p = p / p.sum()
+    pg = pg * _safety_scale(loss, DEFAULT_SAFETY)
+    pg = pg / pg.sum()
     order = np.argsort(-p)
     _, book = personal(model)
     seen = sum((book or {}).get(position_id(board), Counter()).values())

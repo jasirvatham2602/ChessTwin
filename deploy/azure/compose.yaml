@@ -1,0 +1,30 @@
+name: repertoire
+x-logs: &logs
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+services:
+  app:
+    image: repertoire-app # built by deploy.sh
+    restart: unless-stopped
+    env_file: [/opt/repertoire/config/app.env]
+    volumes:
+      - /opt/repertoire/data:/data
+      - /opt/repertoire/backups:/backups
+    # Keeps the rest of the machine (and SSH) usable while a twin trains; the remainder comes from swap.
+    mem_limit: 700m
+    memswap_limit: 2500m
+    stop_grace_period: 60s # time for a last backup
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logs
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - /opt/repertoire/config/caddy:/etc/caddy:ro
+      - caddy-data:/data # the HTTPS certificate
+    depends_on: [app]
+    logging: *logs
+volumes:
+  caddy-data:

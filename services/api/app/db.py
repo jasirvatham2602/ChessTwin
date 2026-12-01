@@ -92,6 +92,26 @@ def run_migrations(url: str | None = None) -> None:
     command.upgrade(cfg, "head")
 
 
+INTERRUPTED = "Interrupted by a server restart. Please start it again."
+
+
+def mark_interrupted_jobs(bind=None) -> int:
+    """Imports and analyses run inside the server process, so none can still be running when it starts.
+
+    Without this a job cut off by a restart would say "running" forever, and an analysis could never be
+    started again. Only for a server that runs as a single process.
+    """
+    from sqlalchemy import update
+
+    from .models import Player
+
+    n = 0
+    with (bind or engine).begin() as conn:
+        for status, error in ((Player.import_status, Player.import_error), (Player.analysis_status, Player.analysis_error)):
+            n += conn.execute(update(Player).where(status == "running").values({status: "error", error: INTERRUPTED})).rowcount
+    return n
+
+
 def init_db(bind=None) -> None:
     from . import models  # noqa: F401  (registers tables)
 

@@ -21,7 +21,7 @@ Portfolio project. Web, iOS and Android from one Expo codebase; Python backend.
 | Prepare | Opponent preparation: what they play against your color, your record in those openings, the expected line until your games and theirs diverge, and their weakest kinds of positions |
 | Privacy | No accounts; one-tap deletion of a player's stored data; in-app privacy policy; consent before anything goes to OpenAI |
 | Coach | Chat grounded in the verified findings; cites games; offline mode without an API key, OpenAI tool-calling with a key; can describe your playing style and suggest openings |
-| Chess twin | A neural network fine-tuned on your own moves: play against it ("like you" or "your best version"), see what you'd likely play in any position, your signature moves, and how often it predicts your moves in games it never saw |
+| Chess twin | A neural network fine-tuned on your own moves: play against it ("like you" or "your best version"), see what you'd likely play in any position, your signature moves, and how often it predicts your moves in games it never saw. Play anyone else's twin too (spar against your next opponent), watch your twin play theirs, and copy any game as PGN |
 | Style report | Your style in words (AI-written with every number checked, or written offline): openings, pawn structures, sharpness, castling, endgames; plus an improvement plan: new openings that lean into tested strengths, and openings, structures and endgames to practise for weak spots |
 | Habit or slip? | In game review, the twin tells whether a costly move is typical of you (a habit worth studying) or out of character (a lapse in focus or time) |
 | Opening battle forecast | In opponent prep, your twin plays your opponent's twin through the opening 240 times: the openings you're most likely to reach, with your record in each |
@@ -36,6 +36,9 @@ Portfolio project. Web, iOS and Android from one Expo codebase; Python backend.
 | `ml/` | Neural networks: position encoder (mistake model, position types) and the move-prediction network behind the Chess twin; dataset builders, training, ONNX export (see `ml/README.md`) |
 | `docker-compose.yml` | Postgres (with pgvector) + API, for local runs |
 | `render.yaml` | One-click deployment: API (Docker, with Stockfish), Postgres, web app |
+| `deploy/huggingface` | The web app and API as one Hugging Face Docker Space, with database backups (see `docs/HUGGINGFACE.md`) |
+| `deploy/appservice` | The web app and API as one container on Azure App Service, built by GitHub, with a shared password and backups (see `docs/APPSERVICE.md`) |
+| `deploy/azure` | The web app and API on one Azure virtual machine, with HTTPS, a shared password and backups (see `docs/AZURE.md`) |
 | `docs/` | `RELEASE.md` (deploy and app store steps), `PRIVACY.md` |
 | `.github/workflows/ci.yml` | API, ML and app checks on every push (also in `docs/github-ci.yml`) |
 
@@ -134,7 +137,10 @@ How it works:
 1. **Base network.** A policy network (64 channels × 6 residual blocks) trained on 1.5M positions from 187,500 Lichess games predicts the move a human of a given rating plays. On positions from games it never saw, it gets the exact move 37.7% of the time and has it in its top three 63.2% of the time.
 2. **Personal layer.** One weight per move trait (captures, checks, retreats, which piece moves in which phase…) is fine-tuned on your moves on top of the network's scores.
 3. **Opening memory.** It remembers the moves you chose in positions you've reached before.
-4. **Honest check.** Your newest 15% of games are held out to measure how often the twin predicts your actual move, compared with the generic network.
+4. **Blunder check.** The network can't calculate, so it overrates moves that simply hang material: for one 2386-rated player it put 13% of its probability on them, while the player makes one in under 1% of moves. A short capture search (`app/services/blunder.py`) finds those moves, and each twin learns from held-out games how often its player really gives material away, then scales them to match.
+5. **Honest check.** Your newest 15% of games are held out to measure how often the twin predicts your actual move, compared with the generic network.
+
+**Playing other twins.** Every player imported on the server can have a twin (`GET /players/-/twins` lists them). On the twin page, pick whose twin to play; in **Opponent prep**, "Spar against X's twin" opens a game against your next opponent's style, and "Watch your twin play theirs" plays the two twins against each other.
 
 On real Lichess players (from the same month's database):
 
@@ -159,6 +165,27 @@ An earlier design fine-tuned a 0.5M-parameter layer on the network's position em
 - **Rating peers (with the model):** for each of the player's moves the encoder predicts the chance that a player of their rating makes a mistake (≥10 points) in that exact position. Actual vs. expected mistake rate, per kind of position, goes through the same bootstrap and false-discovery gate. When it's available it overrides self-comparison findings it doesn't confirm.
 - **Held-out check:** findings are recomputed from the player's older 80% of games and re-measured on the newest 20%, which that analysis never saw. The Profile shows how many hold up.
 - **Coach:** the LLM only sees tool results (insight cards, stats, example games). Every number in its answer is checked against those results; an answer with an unmatched number is sent back for a rewrite and flagged if it still fails.
+
+## Evaluation
+
+The plan set a measurable "done" check for each part. Status:
+
+| Check | How | Result |
+| --- | --- | --- |
+| Findings predict newer games, better than a baseline | `scripts/holdout_benchmark.py`: 20 real players from the Lichess database, findings from each player's older 80% of games re-measured on their newest 20% | Findings that passed the statistical checks held up **85.5%** of the time (53 of 62; 95% range 75–92%). Raw differences with no checks: **69.8%** (118 of 169; 62–76%). Chance: 50%. Details: `docs/evaluation/holdout-benchmark.json` |
+| Coach answers are correct and grounded | `python -m app.cli coach-eval <player>`: about 50 questions per player built from their own statistics (overall, colors, time controls, openings, variations, false premises, thin data, never-played openings, weak spots, kinds of positions, repertoire, style, example games, off-topic), graded on the right numbers, honesty about thin data, and no unchecked numbers | Offline coach: 287 of 288 (99.7%) on 8 players it wasn't tuned on. These questions follow templates the offline coach's keyword matching handles well; free-form questions are what the AI coach is for. **AI coach: run it with your key** (plan: 90%+) |
+| Import speed, no duplicates, totals match Lichess | `python -m app.cli bench-import <lichess user>` (needs lichess.org) | Run locally |
+| Accuracy matches Lichess | `python -m app.cli accuracy-check <lichess user>`: accuracy computed from Lichess's own evals with this app's win-chance curve, against the accuracy Lichess reports | Run locally (plan: within a few points) |
+
+To rerun the held-out benchmark (needs `pip install zstandard` and a monthly file from [database.lichess.org](https://database.lichess.org); a partial download works):
+
+```bash
+python scripts/holdout_benchmark.py lichess_db_standard_rated_2026-10.pgn.zst --players 60 --min-games 80
+```
+
+### 6. On your iPhone
+
+Free and without the App Store, as a home screen app or through Expo Go: see [docs/IPHONE.md](docs/IPHONE.md).
 
 ## Upgrading from before Nov 30
 

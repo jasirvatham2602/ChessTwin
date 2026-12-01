@@ -1,0 +1,35 @@
+# Builds and tests the container for Azure App Service, then publishes it to GitHub's container registry.
+name: Image
+on:
+  push:
+    branches: [main]
+    paths: ["apps/mobile/**", "services/api/**", "deploy/appservice/**", ".github/workflows/image.yml"]
+  workflow_dispatch:
+concurrency:
+  group: image
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -f deploy/appservice/Dockerfile -t repertoire-coach .
+      - name: Test
+        run: sh deploy/appservice/smoke-test.sh repertoire-coach
+      - name: Publish
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/repertoire-coach"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag repertoire-coach "$image:latest"
+          docker tag repertoire-coach "$image:$GITHUB_SHA"
+          docker push "$image:latest"
+          docker push "$image:$GITHUB_SHA"

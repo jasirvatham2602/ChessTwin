@@ -50,6 +50,7 @@ def test_training_learns_the_player(session, loaded, with_policy):
         assert s["twin_pct"] >= 40 and s["generic_pct"] <= 15 and s["times"] >= 2 and s["generic_choice"]
     assert m["memory_positions"] > 100 and 0 < m["memory_coverage_pct"] <= 100
     assert all(abs(t["weight"]) >= 0.1 and t["factor"] > 0 for t in m["traits"])
+    assert 0.02 <= m["safety"]["f3"] <= 1 and 0.02 <= m["safety"]["f1"] <= 1 and m["safety"]["played_pct"] >= 0
     assert session.query(TwinModel).count() == 1
     twin.train(session, loaded)  # retraining replaces the model
     assert session.query(TwinModel).count() == 1
@@ -82,6 +83,8 @@ def test_endpoints(client, session_factory, monkeypatch, with_policy):
     mv = client.post("/players/testplayer/twin/move", json={"fen": chess.Board().fen(), "temperature": 1}).json()
     assert mv["trained"] and chess.Move.from_uci(mv["move"]["uci"]) in chess.Board().legal_moves
     assert client.post("/players/testplayer/twin/predict", json={"fen": "not a fen"}).status_code == 422
+    twins = client.get("/players/-/twins").json()  # anyone's twin can be played
+    assert [t["handle"] for t in twins] == ["testplayer"] and twins[0]["rating"] > 0
     st = client.get("/players/testplayer/style").json()
     assert st["report"]["mode"] == "offline" and "## Openings" in st["report"]["text"]
     assert client.delete("/players/testplayer").status_code in (200, 204)
@@ -155,3 +158,32 @@ def test_style_evolution(session, loaded, with_policy):
     assert ev and ev["older"]["to"] <= ev["newer"]["from"]
     for c in ev["changes"]:
         assert c["then"] > 0 and c["now"] > 0 and abs(math.log(c["now"]) - math.log(c["then"])) >= 0.14
+
+
+def test_material_safety():
+    from app.services import blunder
+
+    # The game that prompted this: 20...Qh2+ just gives the queen away (21.Kxh2).
+    b = chess.Board("5rk1/ppp1npp1/3q3p/3p4/PP1P4/2PB3P/2Q2PP1/4R1K1 b - - 0 20")
+    moves = list(b.legal_moves)
+    loss = dict(zip((b.san(m) for m in moves), blunder.losses(b, moves), strict=True))
+    assert loss["Qh2+"] == 9 and loss["Nf5"] == 3  # Nf5 hangs the knight to Bxf5
+    assert loss["Ng6"] == 0 and loss["g6"] == 0 and loss["Qf6"] == 0
+    # Winning material back, or mating, is not a loss.
+    mate = chess.Board("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")
+    ms = list(mate.legal_moves)
+    assert dict(zip((mate.san(m) for m in ms), blunder.losses(mate, ms), strict=True))["Rd8#"] == 0
+    trade = chess.Board("4k3/8/8/3q4/8/8/3Q4/4K3 w - - 0 1")
+    ms = list(trade.legal_moves)
+    assert dict(zip((trade.san(m) for m in ms), blunder.losses(trade, ms), strict=True))["Qxd5"] == 0
+
+
+def test_twin_rarely_hangs_its_queen(session, loaded, with_policy):
+    row = twin.train(session, loaded)
+    fen = "5rk1/ppp1npp1/3q3p/3p4/PP1P4/2PB3P/2Q2PP1/4R1K1 b - - 0 20"
+    row.metrics = {**row.metrics, "safety": {"f1": 0.5, "f3": 0.05}}
+    scaled = {m["san"]: m["pct"] for m in twin.predict(row, fen, 1500)["moves"]}
+    row.metrics = {**row.metrics, "safety": {"f1": 1.0, "f3": 1.0}}
+    raw = {m["san"]: m["pct"] for m in twin.predict(row, fen, 1500)["moves"]}
+    assert scaled["Qh2+"] < raw["Qh2+"] / 5 + 0.2
+    assert abs(sum(scaled.values()) - 100) < 1

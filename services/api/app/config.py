@@ -10,6 +10,20 @@ class Settings(BaseSettings):
     # SQLite for local development; set to a postgresql+psycopg:// URL in production.
     database_url: str = "sqlite:///./chessapp.db"
 
+    # For hosts that wipe the disk on restart: a mounted folder for database snapshots (SQLite only).
+    backup_dir: str | None = None
+    backup_interval_s: float = 300
+    # Folder with the built web app, to serve it from the API's own address. Unset: API only.
+    web_dir: str | None = None
+
+    # One shared password for the whole site (app/auth.py). Make these with `python -m app.auth`.
+    site_password_hash: str | None = None
+    session_secret: str | None = None
+    # Refuse to start without them, so a misconfigured public server can't come up open.
+    require_sign_in: bool = False
+    # Behind a proxy that adds the visitor's address to the end of X-Forwarded-For (Azure App Service).
+    behind_proxy: bool = False
+
     lichess_base_url: str = "https://lichess.org"
     # Optional personal API token: raises Lichess's download speed. Never required.
     lichess_token: str | None = None

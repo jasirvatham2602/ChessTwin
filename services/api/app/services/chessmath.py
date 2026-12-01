@@ -74,3 +74,48 @@ def opening_family(name: str | None) -> str | None:
     if not name:
         return None
     return name.split(":")[0].strip()
+
+
+# --- Lichess-style game accuracy --------------------------------------------------------------------
+# Follows Lichess's published method (lila: AccuracyPercent): each move's accuracy comes from the drop in
+# win chance, and the game figure averages a volatility-weighted mean with a harmonic mean, so a few
+# blunders in a calm game count heavily. `accuracy-check` compares this with Lichess's own numbers.
+START_CP_LICHESS = 15
+
+
+def move_accuracy(win_before: float, win_after: float) -> float:
+    """Accuracy (0-100) of one move from the mover's win chance before and after it."""
+    if win_after >= win_before:
+        return 100.0
+    raw = 103.1668100711649 * math.exp(-0.04354415386753951 * (win_before - win_after)) - 3.166924740191411
+    return max(0.0, min(100.0, raw + 1))  # +1: Lichess's bonus for imperfect analysis
+
+
+def _stdev(xs: list[float]) -> float:
+    m = sum(xs) / len(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs))
+
+
+def game_accuracy(cps_white: list[int]) -> dict[str, float | None]:
+    """Accuracy per color from White-POV centipawn evals after every ply (mates as big centipawn values)."""
+    if len(cps_white) < 2:
+        return {"white": None, "black": None}
+    wins = [win_pct(c) for c in [START_CP_LICHESS, *cps_white]]
+    size = max(2, min(8, len(cps_white) // 10))
+    windows = [wins[:size]] * max(0, min(size, len(wins)) - 2) + [wins[i : i + size] for i in range(len(wins) - size + 1)]
+    weights = [max(0.5, min(12.0, _stdev(w))) for w in windows]
+    per: dict[str, list[tuple[float, float]]] = {"white": [], "black": []}
+    for i in range(len(wins) - 1):
+        white = i % 2 == 0
+        before, after = (wins[i], wins[i + 1]) if white else (100 - wins[i], 100 - wins[i + 1])
+        per["white" if white else "black"].append((move_accuracy(before, after), weights[i] if i < len(weights) else weights[-1]))
+    out: dict[str, float | None] = {}
+    for color, xs in per.items():
+        if not xs:
+            out[color] = None
+            continue
+        weighted = sum(a * w for a, w in xs) / sum(w for _, w in xs)
+        pos = [a for a, _ in xs if a > 0]
+        harmonic = len(pos) / sum(1 / a for a in pos) if pos else 0.0
+        out[color] = round((weighted + harmonic) / 2, 1)
+    return out

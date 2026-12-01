@@ -268,6 +268,12 @@ function ForecastCard({ username, opponent, name, color }: { username: string; o
         </View>
       )}
       {f.isLoading && mineReady && theirsReady && <Loading label="Playing the twins against each other…" />}
+      {theirsReady && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), alignItems: 'center', marginBottom: space(2) }}>
+          <Button title={`Spar against ${name}'s twin`} icon="play-circle" onPress={() => router.navigate({ pathname: '/twin', params: { vs: opponent } })} />
+          <Text style={[font.tiny, { flex: 1, minWidth: 200 }]}>A neural network trained on {name}'s games: it plays their openings and makes their kind of decisions.</Text>
+        </View>
+      )}
       {f.error && <ErrorBox error={f.error} />}
       {lines.length > 0 && (
         <View style={{ gap: space(2.5) }}>

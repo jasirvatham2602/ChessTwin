@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Repertoire Coach",
+  "short_name": "Repertoire",
+  "description": "See what you play, how you score against your rating, and which positions you handle best and worst.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F7F3",
+  "theme_color": "#F6F7F3",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

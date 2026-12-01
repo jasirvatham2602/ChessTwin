@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
 
 import type { Color } from './api';
+import { loadItem, saveItem } from './storage';
 
 // The analyzed username and global filters. No accounts: the username is all we need.
 interface PlayerState {
@@ -19,25 +19,8 @@ interface PlayerState {
 const Ctx = createContext<PlayerState | null>(null);
 const KEY = 'repertoire-coach:username';
 
-function loadSaved(): string | null {
-  if (Platform.OS !== 'web') return null;
-  try {
-    return globalThis.localStorage?.getItem(KEY) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function save(u: string | null) {
-  if (Platform.OS !== 'web') return;
-  try {
-    if (u) globalThis.localStorage?.setItem(KEY, u);
-    else globalThis.localStorage?.removeItem(KEY);
-  } catch {}
-}
-
 export function PlayerProvider({ children }: { children: ReactNode }) {
-  const [username, setUsernameState] = useState<string | null>(loadSaved);
+  const [username, setUsernameState] = useState<string | null>(() => loadItem(KEY));
   const [color, setColor] = useState<Color | undefined>(undefined);
   const [speeds, setSpeeds] = useState<string[]>([]);
   const [days, setDays] = useState<number | undefined>(undefined);
@@ -45,7 +28,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     () => ({
       username,
       setUsername: (u: string | null) => {
-        save(u);
+        saveItem(KEY, u);
         setUsernameState(u);
       },
       color,

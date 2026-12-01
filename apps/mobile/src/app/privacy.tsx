@@ -24,7 +24,8 @@ const SECTIONS: [string, string][] = [
   ['What is not collected', 'No location, contacts, advertising identifiers, analytics or tracking.'],
   [
     'Deleting data',
-    "In the player menu (top left of every page), “Delete this player's data” removes every game, move and finding stored for that player from the server immediately.",
+    "In the player menu (top left of every page), “Delete this player's data” removes every game, move and finding stored for that player from the server immediately. " +
+      'If the server keeps backups, they are replaced with ones made after the deletion.',
   ],
   ['Contact', 'Questions about this policy: see the contact address in the app store listing.'],
 ];

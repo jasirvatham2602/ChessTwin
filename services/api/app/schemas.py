@@ -202,6 +202,8 @@ class ValidationOut(BaseModel):
     findings: list[ValidatedFindingOut]
     held_up: int
     checked: int
+    # The same check on raw differences with no statistical filters (None when too few games).
+    baseline: dict[str, int] | None = None
 
 
 class StudyPlanOut(BaseModel):

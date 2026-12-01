@@ -1,5 +1,7 @@
 // Typed client for the Repertoire Coach API. Types mirror services/api/app/schemas.py.
 
+import { Platform as RNPlatform } from 'react-native';
+
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
 
 export type Color = 'white' | 'black';
@@ -223,6 +225,8 @@ export interface Validation {
   }[];
   held_up: number;
   checked: number;
+  /** The same check on raw differences with no statistical filters. */
+  baseline?: { checked: number; held_up: number; chance_pct: number } | null;
 }
 
 export interface StudyItem {
@@ -387,6 +391,17 @@ export interface TwinTrait {
   factor: number;
 }
 
+/** A trained twin on this server: anyone's twin can be played. */
+export interface TwinListItem {
+  handle: string;
+  name: string;
+  platform: string;
+  rating: number;
+  games: number;
+  twin_top1_pct: number | null;
+  trained_at: string;
+}
+
 export interface TwinInfo {
   trained_at: string;
   base_model: string;
@@ -410,6 +425,8 @@ export interface TwinInfo {
   twin_avg_prob_pct: number;
   train_loss: number[];
   signature: TwinSignature[];
+  /** How often the player gives material away vs. what the raw network predicted (older twins lack this). */
+  safety?: { f1: number; f3: number; played_pct: number; network_pct: number };
 }
 
 export interface TwinState {
@@ -554,7 +571,12 @@ async function requestRaw<T>(path: string, init?: RequestInit): Promise<T> {
       headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     });
   } catch {
-    throw new ApiError(0, `Can't reach the API at ${API_URL}. Is the server running?`);
+    throw new ApiError(0, `Can't reach the API${API_URL ? ` at ${API_URL}` : ''}. Is the server running?`);
+  }
+  if (res.status === 401 && RNPlatform.OS === 'web') {
+    // The shared sign-in ran out (or the password changed): back to the sign-in page, then here again.
+    const here = window.location.pathname + window.location.search;
+    window.location.assign(`/login?next=${encodeURIComponent(here)}`);
   }
   if (!res.ok) {
     let detail = res.statusText;
@@ -583,6 +605,7 @@ export function platformOf(handle: string): Platform {
 export const PLATFORM_LABEL: Record<Platform, string> = { lichess: 'Lichess', chesscom: 'Chess.com', pgn: 'PGN upload' };
 
 export const api = {
+  session: () => request<{ sign_in: boolean }>('/session'),
   startImport: (username: string, body: { max_games?: number; perf_types?: string[] }, force = false) =>
     request<Player>(`${u(username)}/import${qs({ force: force || undefined })}`, {
       method: 'POST',
@@ -619,6 +642,7 @@ export const api = {
     request<Drill[]>(`${u(username)}/drills${qs({ ...f })}`),
   twin: (username: string) => request<TwinState>(`${u(username)}/twin`),
   trainTwin: (username: string) => request<{ status: TwinState['status'] }>(`${u(username)}/twin/train`, { method: 'POST' }),
+  twins: () => request<TwinListItem[]>(`/players/-/twins`),
   twinPredict: (username: string, fen: string) =>
     request<TwinPrediction>(`${u(username)}/twin/predict`, { method: 'POST', body: JSON.stringify({ fen }) }),
   twinMove: (username: string, fen: string, temperature = 1) =>

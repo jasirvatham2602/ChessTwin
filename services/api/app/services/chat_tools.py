@@ -36,7 +36,10 @@ _STOP = set("the a an i my me do does did is are was in of to and or with how wh
 def normalize(text: str) -> str:
     t = text.lower().replace("’", "'")
     for k, v in ALIASES.items():
-        t = re.sub(rf"\b{re.escape(k)}\b", v, t)
+        if v in t:
+            continue  # already spelled out ("French Defense", "Caro-Kann Defense")
+        # Whole words only, and a hyphen counts as part of the word: "caro" must not match inside "caro-kann".
+        t = re.sub(rf"(?<![\w-]){re.escape(k)}(?![\w-])", v, t)
     return t
 
 

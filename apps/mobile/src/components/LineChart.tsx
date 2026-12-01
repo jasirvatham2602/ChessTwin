@@ -67,7 +67,8 @@ export function LineChart({ series, labels, height = 200, unit = '%' }: { series
             </SvgText>
           ))}
           {labels.map((l, i) =>
-            i % every === 0 || i === n - 1 ? (
+            // The last date always shows; skip an earlier one that would run into it.
+            (i % every === 0 && x(n - 1) - x(i) > 64) || i === n - 1 ? (
               <SvgText key={`x${i}`} x={x(i)} y={height - 6} fontSize={11} fontFamily={FONT} fill={colors.muted} textAnchor={i === n - 1 && n > 1 ? 'end' : i === 0 ? 'start' : 'middle'}>
                 {l}
               </SvgText>

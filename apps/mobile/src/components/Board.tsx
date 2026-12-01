@@ -1,4 +1,5 @@
-import { memo } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
+import { PanResponder, Platform, View, type HostInstance } from 'react-native';
 import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { colors } from '@/lib/theme';
@@ -30,7 +31,7 @@ interface Props {
   lastMove?: string | null; // UCI, e.g. "e2e4"
   arrows?: Arrow[];
   selected?: string | null; // a square to outline, e.g. "e2"
-  onSquarePress?: (square: string) => void; // makes the board interactive
+  onSquarePress?: (square: string) => void; // makes the board interactive: tap a piece then a square, or drag it
 }
 
 function parsePlacement(fen: string): (string | null)[][] {
@@ -58,6 +59,62 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
     const row = flip ? r : 7 - r;
     return { x: col * sq + sq / 2, y: row * sq + sq / 2 };
   };
+  // Drag-to-move. A press on a square is reported like a tap (it selects the piece); releasing on a
+  // different square is reported as a second tap, so callers only need tap-tap handling.
+  const press = useRef(onSquarePress);
+  press.current = onSquarePress;
+  const geo = useRef({ sq, flip });
+  geo.current = { sq, flip };
+  const view = useRef<HostInstance>(null);
+  const origin = useRef<{ x: number; y: number } | null>(null);
+  const dragFrom = useRef<string | null>(null);
+  const [drag, setDrag] = useState<{ square: string; x: number; y: number } | null>(null);
+  const squareAt = (x: number, y: number) => {
+    const { sq: s, flip: fl } = geo.current;
+    const col = Math.floor(x / s);
+    const row = Math.floor(y / s);
+    if (col < 0 || col > 7 || row < 0 || row > 7) return null;
+    return `${FILES[fl ? 7 - col : col]}${fl ? row + 1 : 8 - row}`;
+  };
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => !!press.current,
+        onMoveShouldSetPanResponder: () => !!press.current,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (e) => {
+          const { pageX, pageY } = e.nativeEvent;
+          origin.current = null;
+          dragFrom.current = null;
+          view.current?.measure((_x, _y, _w, _h, px, py) => {
+            origin.current = { x: px, y: py };
+            const from = squareAt(pageX - px, pageY - py);
+            if (!from) return;
+            dragFrom.current = from;
+            press.current?.(from);
+          });
+        },
+        onPanResponderMove: (_e, g) => {
+          const o = origin.current;
+          if (!o || !dragFrom.current || Math.hypot(g.dx, g.dy) < 6) return;
+          setDrag({ square: dragFrom.current, x: g.moveX - o.x, y: g.moveY - o.y });
+        },
+        onPanResponderRelease: (_e, g) => {
+          const o = origin.current;
+          const from = dragFrom.current;
+          setDrag(null);
+          dragFrom.current = null;
+          if (!o || !from || Math.hypot(g.dx, g.dy) < 6) return;
+          const to = squareAt(g.moveX - o.x, g.moveY - o.y);
+          if (to && to !== from) press.current?.(to);
+        },
+        onPanResponderTerminate: () => {
+          setDrag(null);
+          dragFrom.current = null;
+        },
+      }),
+    [],
+  );
   const hl = lastMove ? [lastMove.slice(0, 2), lastMove.slice(2, 4)] : [];
 
   const squares = [];
@@ -80,7 +137,7 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
         );
       }
       const piece = grid[7 - rank]?.[file];
-      if (piece) {
+      if (piece && drag?.square !== name) {
         const white = piece === piece.toUpperCase();
         pieces.push(
           <SvgText
@@ -115,7 +172,8 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
     );
   }
 
-  return (
+  const dragged = drag ? grid[8 - Number(drag.square[1])]?.[FILES.indexOf(drag.square[0])] : null;
+  const svg = (
     <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} accessibilityLabel="Chess board">
       <G>{squares}</G>
       <G>{labels}</G>
@@ -134,7 +192,6 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
                 width={sq}
                 height={sq}
                 fill="transparent"
-                onPress={() => onSquarePress(name)}
                 accessibilityLabel={`Square ${name}`}
               />
             );
@@ -163,7 +220,31 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
           );
         })}
       </G>
+      {dragged && drag && (
+        <SvgText
+          x={drag.x}
+          y={drag.y + sq * 0.3}
+          fontSize={sq * 0.95}
+          textAnchor="middle"
+          fill={dragged === dragged.toUpperCase() ? '#FFFFFF' : colors.ink}
+          stroke={colors.ink}
+          strokeWidth={dragged === dragged.toUpperCase() ? sq * 0.03 : 0}
+          pointerEvents="none"
+        >
+          {GLYPH[dragged.toLowerCase()]}
+        </SvgText>
+      )}
     </Svg>
+  );
+  if (!onSquarePress) return svg;
+  return (
+    <View
+      ref={view}
+      {...responder.panHandlers}
+      style={[{ width: size, height: size }, Platform.OS === 'web' && ({ userSelect: 'none', cursor: 'pointer', touchAction: 'none' } as object)]}
+    >
+      {svg}
+    </View>
   );
 }
 

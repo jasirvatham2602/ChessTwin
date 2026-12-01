@@ -199,14 +199,36 @@ def llm_chat(session: Session, player: Player, messages: list[dict], client: htt
 
 
 # --- offline path ----------------------------------------------------------------------------------------
+GENERIC_OPENING_WORDS = {"defense", "defence", "game", "opening", "system", "attack", "variation", "gambit"}
+
+
 def _pick_openings(session: Session, player: Player, question: str) -> list[dict]:
     q = normalize(question)
-    rows = run_tool(session, player, "get_opening_stats", {"name_contains": None, "color": None, "group_by": "family"})
-    hits = [r for r in rows if r["name"].lower() in q or (tokens(r["name"]) and tokens(r["name"]) <= tokens(q))]
+    color = "white" if re.search(r"\b(as|with) white\b", q) else "black" if re.search(r"\b(as|with) black\b", q) else None
+    hits: list[dict] = []
+    # A named variation ("Sicilian Defense: Najdorf Variation") first, then the opening family.
+    raw = question.lower().replace("’", "'")
+    for group in ("variation", "family"):
+        rows = run_tool(session, player, "get_opening_stats", {"name_contains": None, "color": color, "group_by": group})
+        # Variations must be named in full ("Sicilian Defense: Najdorf Variation"), before any alias expansion.
+        hits = [r for r in rows if (":" in r["name"] and r["name"].lower() in raw) or (group == "family" and r["name"].lower() in q)]
+        if hits:
+            break
+    if not hits:
+        hits = [r for r in rows if tokens(r["name"]) and tokens(r["name"]) <= tokens(q)]
     if not hits:
         qt = tokens(q)
-        hits = [r for r in rows if len(tokens(r["name"]) & qt) >= 2 or (qt & tokens(r["name"]) - {"defense", "game", "opening", "system", "attack", "variation"})]
+        hits = [r for r in rows if len(tokens(r["name"]) & qt) >= 2 or (qt & tokens(r["name"]) - GENERIC_OPENING_WORDS)]
     return hits
+
+
+def _named_opening(question: str) -> str | None:
+    """The opening a question names, if it names one ("the Grob Attack"), even one the player never played."""
+    nick = re.search(r"\b(orangutan|bongcloud|grob|sokolsky|polish opening|hippo(?:potamus)?|fried liver)\b", question, re.I)
+    if nick:
+        return nick.group(1)
+    m = re.search(r"\b(?:the|in|play)\s+((?:[A-Z][\w'-]*\s+){0,3}(?:Defen[cs]e|Gambit|Attack|Opening|Game|System|Variation)\b)", question)
+    return m.group(1).strip() if m else None
 
 
 def _bullet(card: dict) -> str:
@@ -222,7 +244,66 @@ def offline_chat(session: Session, player: Player, messages: list[dict]) -> Chat
     lines: list[str] = []
 
     openings = _pick_openings(session, player, question)
-    if any(w in ql for w in ("my style", "playing style", "what kind of player", "what openings should", "new opening", "how can i improve", "how do i improve", "how to improve")):
+    speeds = [sp for sp in ("ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence") if re.search(rf"\b{sp}\b", ql)]
+    color_q = "white" if re.search(r"\b(as|with|playing) white\b", ql) else "black" if re.search(r"\b(as|with|playing) black\b", ql) else None
+    asks_games = any(w in ql for w in ("show me", "example", "a game", "games i lost", "game i lost", "games i won", "game i won", "recent loss", "recent win"))
+    named = _named_opening(question)
+    if asks_games:
+        result = "loss" if any(w in ql for w in ("lost", "loss", "lose")) else "win" if any(w in ql for w in ("won", "win")) else None
+        games = run_tool(session, player, "find_games", {"opening": openings[0]["name"] if openings else None, "color": color_q, "result": result, "limit": 3})
+        _collect("find_games", games, citations, used)
+        if games:
+            lines.append("Here are your most recent matching games:")
+            for g in games:
+                lines.append(f"• {g['date']}: {g['result']} as {g['color']} vs {g['opponent']} ({g['opponent_rating']}), {g['opening']}")
+        else:
+            lines.append("I couldn't find games matching that.")
+    elif "rating" in ql and not openings:
+        s = run_tool(session, player, "get_summary", {"color": None})
+        o = s["overall"]
+        lines.append(
+            f"Your current rating is {s['current_rating']}. Across {o['games']} games you score {o['score_pct']}% against an expected "
+            f"{o['expected_pct']}% from the ratings ({o['delta_pct']:+.1f} points)."
+        )
+    elif (speeds or color_q) and not openings and not named and not any(w in ql for w in ("usually play", "what do i play", "what openings do i play", "my openings")):
+        s = run_tool(session, player, "get_summary", {"color": None})
+        by_speed = {k.lower(): v for k, v in s["by_speed"].items()}  # "ultraBullet"
+        picks = [(f"in {sp}", by_speed.get(sp)) for sp in speeds] or [(f"with {color_q.title()}", s["by_color"].get(color_q))]
+        for where, st in picks:
+            if not st or not st["games"]:
+                lines.append(f"You have no games {where} in the data.")
+            elif st["confidence"] == "insufficient":
+                lines.append(f"{where.capitalize()} you have only {st['games']} games, which isn't enough to judge: you score {st['score_pct']}%.")
+            else:
+                lines.append(
+                    f"{where.capitalize()} you score {st['score_pct']}% against an expected {st['expected_pct']}% over {st['games']} games "
+                    f"({st['delta_pct']:+.1f} points)."
+                )
+    elif "endgame" in ql and any(w in ql for w in ("which", "reach", "most", "kinds", "types")):
+        from . import style as style_svc  # imported here: style uses chat helpers
+
+        f = style_svc.facts(session, player)
+        _collect("get_playing_style", {"endgames": f["endgames"]}, citations, used)
+        if f["endgames"]:
+            lines.append(f"You reach an endgame in {f['endgame_reached_pct']}% of your games. The most common:")
+            for e in f["endgames"][:4]:
+                lines.append(f"• {e['type']}: {e['games']} games, you score {e['score_pct']}%")
+        else:
+            lines.append("Not enough of your games reach an endgame to say.")
+    elif color_q and any(w in ql for w in ("usually play", "what do i play", "what openings do i play", "my openings")):
+        from . import style as style_svc  # imported here: style uses chat helpers
+
+        f = style_svc.facts(session, player)
+        top = (f["openings"] or {}).get(color_q) or []
+        _collect("get_playing_style", {"openings": {color_q: top}}, citations, used)
+        if top:
+            lines.append(f"Your main openings as {color_q}:")
+            lines += [f"• {o['name']}: {o['games']} games ({o['share_pct']}%), you score {o['score_pct']}%" for o in top[:4]]
+        else:
+            lines.append(f"You have no games as {color_q} yet.")
+    elif named and not openings:
+        lines.append(f"You have no games in the {named} in your analyzed games, so there's nothing to judge yet.")
+    elif any(w in ql for w in ("my style", "playing style", "what kind of player", "what openings should", "new opening", "how can i improve", "how do i improve", "how to improve")):
         from . import style as style_svc  # imported here: style uses chat helpers
 
         f = style_svc.facts(session, player)
@@ -272,7 +353,7 @@ def offline_chat(session: Session, player: Player, messages: list[dict]) -> Chat
             lines.append("Clearest strengths:")
             lines += [_bullet(c) for c in strong]
         if not weak and not strong:
-            lines.append("No strength or weakness passes the statistical checks yet. More analyzed games will help.")
+            lines.append("There isn't enough evidence yet for any strength or weakness: none passes the statistical checks. More analyzed games will help.")
         _collect("get_insights", weak + strong, citations, used)
     else:
         topic = None
@@ -287,6 +368,21 @@ def offline_chat(session: Session, player: Player, messages: list[dict]) -> Chat
                 topic = query
                 break
         if topic:
+            dim_key = {"time pressure": ("time_pressure", "time"), "endgame": ("phase", "endgame"), "middlegame": ("phase", "middlegame"),
+                       "closed center calm": ("structure", "closed")}.get(topic) or (("tension", "sharp") if "sharp" in ql else None)
+            if dim_key:
+                b = run_tool(session, player, "get_breakdown", {"dimension": dim_key[0]})
+                g = next((g for g in b["groups"] if dim_key[1] in g["label"].lower()), None)
+                if g and g["moves"] >= 30:
+                    lines.append(
+                        f"In {g['label'].lower()} you lose {g['win_pct_loss_per_move']} win-chance points per move, against "
+                        f"{g['comparison_win_pct_loss_per_move']} in {g['compared_with']} ({g['moves']} moves in {g['games']} games)."
+                    )
+                    _collect("get_breakdown", b, citations, used)
+                elif g:
+                    lines.append(f"There are only {g['moves']} analyzed moves in {g['label'].lower()}, which isn't enough to judge.")
+                else:
+                    lines.append(f"There are too few analyzed moves for that ({topic}) to judge on its own.")
             cards = search_insights(session, player, topic, k=3)
             cards = [c for c in cards if c["dimension"] != "opening"] or cards
             lines += [_bullet(c) for c in cards[:2]]

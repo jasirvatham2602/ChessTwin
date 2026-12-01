@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
 import { useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NavBar } from '@/components/NavBar';
 import { colors, WIDE } from '@/lib/theme';
@@ -12,13 +13,14 @@ const HIDDEN = ['tree', 'repertoire', 'drill', 'game'];
 export default function TabLayout() {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
+  const insets = useSafeAreaInsets(); // pages have no header, so keep them clear of the notch
   return (
     <Tabs
       tabBar={(props) => <NavBar {...props} wide={wide} />}
       screenOptions={{
         headerShown: false,
         tabBarPosition: wide ? 'left' : 'bottom',
-        sceneStyle: { backgroundColor: colors.bg },
+        sceneStyle: { backgroundColor: colors.bg, paddingTop: insets.top },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Home' }} />

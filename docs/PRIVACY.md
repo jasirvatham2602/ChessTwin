@@ -10,6 +10,6 @@ Last updated: 29 November 2026. The in-app version (Overview → Privacy policy)
 
 **Not collected.** No location, contacts, advertising identifiers, analytics or tracking.
 
-**Deleting data.** On the Overview tab, "Delete this player's data" removes every game, move and finding stored for that player from the server immediately.
+**Deleting data.** On the Overview tab, "Delete this player's data" removes every game, move and finding stored for that player from the server immediately. If the server keeps backups, they are replaced with ones made after the deletion.
 
 **Contact.** [your contact email]

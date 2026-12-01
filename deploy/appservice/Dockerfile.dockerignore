@@ -1,0 +1,13 @@
+# Only what the image needs, and never local settings or data.
+*
+!apps/mobile
+!services/api
+!deploy/appservice/start.sh
+**/node_modules
+**/.env*
+**/*.db*
+**/.venv
+**/__pycache__
+**/.expo
+**/dist
+services/api/tests

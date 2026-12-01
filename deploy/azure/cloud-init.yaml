@@ -1,0 +1,17 @@
+#cloud-config
+# Paste into "Custom data" when creating the VM (Ubuntu 24.04). Installs Docker, adds swap (the machine has
+# only 1 GB of memory; training a twin needs more) and prepares /opt/repertoire.
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - rsync
+  - unattended-upgrades
+runcmd:
+  - [sh, -c, "[ -f /swapfile ] || { fallocate -l 3G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; }"]
+  - [systemctl, enable, --now, docker]
+  # The app runs in its container as user 1000 and must be able to write these.
+  - [install, -d, -o, "1000", -g, "1000", -m, "0750", /opt/repertoire/data, /opt/repertoire/backups]
+  # Settings (the password's hash, the contact address): root only.
+  - [install, -d, -m, "0700", /opt/repertoire/config]
+  - [touch, /opt/repertoire/.ready]

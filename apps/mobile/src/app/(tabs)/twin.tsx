@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Chess, type Square } from 'chess.js';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { Board } from '@/components/Board';
 import { Markdown } from '@/components/Markdown';
@@ -15,6 +15,7 @@ import { colors, font, radius, space, WIDE } from '@/lib/theme';
 
 export default function TwinScreen() {
   const { username } = usePlayer();
+  const { vs } = useLocalSearchParams<{ vs?: string }>();
   const qc = useQueryClient();
   const twin = useQuery({
     queryKey: ['twin', username],
@@ -60,8 +61,8 @@ export default function TwinScreen() {
         />
       )}
       {train.error && <ErrorBox error={train.error} />}
+      {t?.available && <PlayTwin username={username} model={t.model} vs={vs} />}
       {t?.model?.evolution && t.model.evolution.changes.length > 0 && <Evolution ev={t.model.evolution} rating={t.model.rating} />}
-      {t?.available && <PlayTwin username={username} model={t.model} />}
       <StyleSection username={username} />
     </Screen>
   );
@@ -110,6 +111,12 @@ function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | 
             ({model.memory_positions.toLocaleString()} positions) adds the rest. Trained on {model.positions.toLocaleString()} of your moves from {model.games} games,{' '}
             {new Date(model.trained_at).toLocaleDateString()}.
           </Text>
+          {model.safety && (
+            <Text style={[font.tiny, { color: colors.sidebarMuted, marginTop: space(1) }]}>
+              Blunder check: you give away a piece or more in {model.safety.played_pct}% of your moves. The network on its own would in{' '}
+              {model.safety.network_pct}%, so your twin was tuned to match you.
+            </Text>
+          )}
           <Pressable onPress={onTrain} disabled={running} accessibilityRole="button">
             <Text style={{ color: colors.lime, fontWeight: '700', marginTop: space(1) }}>{running ? step ?? 'Retraining…' : 'Retrain with my latest games →'}</Text>
           </Pressable>
@@ -208,10 +215,10 @@ function Meter({ label, value, color }: { label: string; value: number; color: s
 
 /* ------------------------------------------------------------------ play against the twin */
 
-function PlayTwin({ username, model }: { username: string; model: TwinInfo | null }) {
+function PlayTwin({ username, model, vs }: { username: string; model: TwinInfo | null; vs?: string }) {
   const { width } = useWindowDimensions();
   const wide = width >= 1100;
-  const size = Math.min(wide ? 440 : width - 48, 480);
+  const size = Math.min(wide ? 440 : width - 66, 480);
   const game = useRef(new Chess());
   const [fen, setFen] = useState(game.current.fen());
   const [me, setMe] = useState<Color>('white');
@@ -224,13 +231,26 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
   const [showThoughts, setShowThoughts] = useState(true);
   const [spar, setSpar] = useState<string | null>(null);
   const [fenDraft, setFenDraft] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [watching, setWatching] = useState(false);
+  // Whose twin you're playing: your own by default, or anyone else's trained twin (great for opponent prep).
+  const [opp, setOpp] = useState<string>(vs ?? username);
+  useEffect(() => {
+    if (vs) setOpp(vs);
+  }, [vs]);
+  const twins = useQuery({ queryKey: ['twins'], queryFn: api.twins });
+  const others = (twins.data ?? []).filter((x) => x.handle.toLowerCase() !== username.toLowerCase());
+  const oppInfo = (twins.data ?? []).find((x) => x.handle.toLowerCase() === opp.toLowerCase());
+  const mine = opp.toLowerCase() === username.toLowerCase();
+  const oppName = mine ? 'Your twin' : `${oppInfo?.name ?? opp}'s twin`;
   const style = useQuery({ queryKey: ['style', username], queryFn: () => api.style(username) });
   const weakSpots = (style.data?.plan.focus ?? []).filter((f) => f.drills);
   const turn: Color = game.current.turn() === 'w' ? 'white' : 'black';
   const over = game.current.isGameOver();
+  const thinker = turn === me ? username : opp;
   const pred = useQuery({
-    queryKey: ['twin-predict', username, fen, model?.trained_at],
-    queryFn: () => api.twinPredict(username, fen),
+    queryKey: ['twin-predict', thinker, fen, thinker === username ? model?.trained_at : oppInfo?.trained_at],
+    queryFn: () => api.twinPredict(thinker, fen),
     enabled: showThoughts && !over,
   });
 
@@ -243,7 +263,7 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
     setThinking(true);
     setError(null);
     try {
-      const r = await api.twinMove(username, game.current.fen(), mode === 'like' ? 1 : 0.3);
+      const r = await api.twinMove(opp, game.current.fen(), mode === 'like' ? 1 : 0.3);
       if (!r.game_over) {
         const u = r.move.uci;
         game.current.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: (u[4] as 'q') ?? undefined });
@@ -258,6 +278,7 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
   };
 
   const reset = (color: Color, startFen?: string, label?: string) => {
+    setWatching(false);
     game.current = startFen ? new Chess(startFen.split(' ').length === 4 ? `${startFen} 0 1` : startFen) : new Chess();
     setSpar(label ?? null);
     setMe(color);
@@ -290,7 +311,7 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
   };
 
   const onSquare = (sq: string) => {
-    if (thinking || over || turn !== me) return;
+    if (thinking || watching || over || turn !== me) return;
     const piece = game.current.get(sq as Square);
     if (!selected || (piece && piece.color === game.current.turn())) {
       if (piece && piece.color === game.current.turn()) setSelected(sq);
@@ -307,19 +328,130 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
     }
   };
 
-  const result = over ? (game.current.isCheckmate() ? (turn === me ? 'Your twin wins by checkmate.' : 'You checkmated your twin!') : 'Draw.') : null;
+  const result = over
+    ? game.current.isCheckmate()
+      ? turn === me
+        ? `${oppName} wins by checkmate.`
+        : `You checkmated ${mine ? 'your twin' : oppName}!`
+      : 'Draw.'
+    : null;
+
+  const you = username.replace(/^[a-z]+:/, '');
+  const pgn = () => {
+    const white = me === 'white' ? you : oppName;
+    const black = me === 'white' ? oppName : you;
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '.');
+    const raw = game.current.pgn();
+    // chess.js adds placeholder headers; keep only the starting position (for sparring from a FEN).
+    const lines = raw.split('\n');
+    const keep = lines.filter((l) => /^\[(SetUp|FEN) /.test(l));
+    const moves = lines.filter((l) => !l.startsWith('[')).join('\n').trim();
+    const res = over ? (game.current.isCheckmate() ? (game.current.turn() === 'w' ? '0-1' : '1-0') : '1/2-1/2') : '*';
+    const head = [`[Event "Repertoire Coach: vs ${oppName}"]`, `[Date "${date}"]`, `[White "${white}"]`, `[Black "${black}"]`, `[Result "${res}"]`, ...keep];
+    return `${head.join('\n')}\n\n${moves.replace(/\s*\*$/, '')} ${res}`.trim();
+  };
+  const exportPgn = async () => {
+    const text = pgn();
+    if (Platform.OS === 'web' && globalThis.navigator?.clipboard) {
+      await globalThis.navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      await Share.share({ message: text });
+    }
+  };
+  // Twin vs. twin: your twin plays the side you picked, theirs plays the other, one move every ~0.6 s.
+  useEffect(() => {
+    if (!watching || mine || thinking) return;
+    if (game.current.isGameOver() || game.current.history().length >= 200) {
+      setWatching(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const side: Color = game.current.turn() === 'w' ? 'white' : 'black';
+      try {
+        const r = await api.twinMove(side === me ? username : opp, game.current.fen(), mode === 'like' ? 1 : 0.3);
+        if (cancelled || r.game_over) return;
+        const u = r.move.uci;
+        game.current.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: (u[4] as 'q') ?? undefined });
+        setLast(u);
+        sync();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        setWatching(false);
+      }
+    }, 600);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watching, fen, mine, thinking]);
+
+  const pickOpponent = (handle: string) => {
+    setWatching(false);
+    setOpp(handle);
+    game.current = new Chess();
+    setSpar(null);
+    setLast(null);
+    setSelected(null);
+    sync();
+  };
   const moves: TwinMoveOption[] = pred.data?.moves.slice(0, 5) ?? [];
   const arrows = showThoughts && moves[0] && !over ? [{ from: moves[0].uci.slice(0, 2), to: moves[0].uci.slice(2, 4), color: colors.lime }] : [];
 
   return (
-    <Card title="Play your twin" icon="play-circle" subtitle={model ? 'It plays your openings and makes your kind of decisions, mistakes included.' : 'Train your twin first: until then you play a generic model of a player at your rating.'}>
+    <Card
+      title={mine ? 'Play your twin' : `Play ${oppName}`}
+      icon="play-circle"
+      subtitle={
+        mine
+          ? model
+            ? 'It plays your openings and makes your kind of decisions, mistakes included.'
+            : 'Train your twin first: until then you play a generic model of a player at your rating.'
+          : `It plays ${oppInfo?.name ?? opp}'s openings and makes their kind of decisions: sparring practice before you face them.`
+      }
+    >
+      {others.length > 0 && (
+        <View style={{ gap: space(2), marginBottom: space(4) }}>
+          <Text style={font.tiny}>Play against</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+            {[{ handle: username, label: 'Your own twin' }, ...others.map((x) => ({ handle: x.handle, label: `${x.name} (${x.rating})` }))].map((o) => {
+              const on = o.handle.toLowerCase() === opp.toLowerCase();
+              return (
+                <Pressable
+                  key={o.handle}
+                  onPress={() => pickOpponent(o.handle)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  style={(st) => [styles.chip, on && styles.chipOn, hovered(st) && !on && { borderColor: colors.accent }]}
+                >
+                  <Text style={[font.small, { fontWeight: '700', color: on ? colors.limeInk : colors.ink }]}>{o.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: space(5), alignItems: 'flex-start' }}>
         <View style={{ gap: space(3) }}>
           <Board fen={fen} size={size} orientation={me} lastMove={last} selected={selected} onSquarePress={onSquare} arrows={arrows} />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), alignItems: 'center' }}>
             <Button title="New game as White" kind="secondary" onPress={() => reset('white')} />
             <Button title="New game as Black" kind="secondary" onPress={() => reset('black')} />
-            <Button title="Undo" kind="secondary" icon="corner-up-left" onPress={undo} disabled={!sans.length || thinking} />
+            <Button title="Undo" kind="secondary" icon="corner-up-left" onPress={undo} disabled={!sans.length || thinking || watching} />
+            {!mine && (
+              <Button
+                title={watching ? 'Stop watching' : 'Watch your twin play theirs'}
+                kind={watching ? 'dark' : 'primary'}
+                icon={watching ? 'pause' : 'eye'}
+                onPress={() => {
+                  if (!watching && game.current.isGameOver()) reset(me);
+                  setWatching(!watching);
+                }}
+              />
+            )}
           </View>
           <View style={{ flexDirection: 'row', gap: space(2), maxWidth: size }}>
             <TextInput
@@ -356,7 +488,7 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
           </View>
           {weakSpots.length > 0 && (
             <View style={{ gap: space(2), maxWidth: size }}>
-              <Text style={font.tiny}>Spar from one of your weak spots (a real position from your games, against your twin's best version)</Text>
+              <Text style={font.tiny}>Spar from one of your weak spots (a real position from your games, against {mine ? "your twin's" : `${oppName}'s`} best version)</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
                 {weakSpots.map((w) => (
                   <Button key={w.title} title={w.title} kind="secondary" icon="target" onPress={() => sparFrom(w.drills!.dimension, w.drills!.value, w.title)} />
@@ -369,17 +501,17 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
           <View style={styles.statusBox}>
             <Icon name={over ? 'flag' : thinking ? 'loader' : turn === me ? 'user' : 'cpu'} color={colors.accent} />
             <Text style={[font.body, { fontWeight: '700', flex: 1 }]}>
-              {result ?? (thinking ? 'Your twin is thinking…' : turn === me ? 'Your move: tap a piece, then a square.' : 'Your twin to move.')}
+              {result ?? (watching ? `Twin vs. twin: yours plays ${me}.` : thinking ? `${oppName} is thinking…` : turn === me ? 'Your move: drag a piece, or tap it and then a square.' : `${oppName} to move.`)}
             </Text>
           </View>
           {error && <ErrorBox error={error} />}
           {spar && <Text style={[font.small, { color: colors.ink }]}>{spar}</Text>}
           <View style={{ gap: space(2) }}>
-            <Text style={font.tiny}>Twin plays</Text>
+            <Text style={font.tiny}>{mine ? 'Twin plays' : `${oppName} plays`}</Text>
             <Segmented
               options={[
                 { label: 'Like you (mistakes included)', value: 'like' },
-                { label: 'Your best version', value: 'best' },
+                { label: mine ? 'Your best version' : 'Their best version', value: 'best' },
               ]}
               value={mode}
               onChange={setMode}
@@ -389,7 +521,7 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
             <Pressable onPress={() => setShowThoughts(!showThoughts)} accessibilityRole="switch" accessibilityState={{ checked: showThoughts }} style={{ flexDirection: 'row', gap: space(2), alignItems: 'center' }}>
               <Icon name={showThoughts ? 'check-square' : 'square'} color={colors.accent} />
               <Text style={[font.body, { fontWeight: '600' }]}>
-                Show what {turn === me ? 'you would' : 'your twin would'} likely play here
+                Show what {turn === me ? 'you would' : mine ? 'your twin would' : `${oppInfo?.name ?? 'they'} would`} likely play here
               </Text>
             </Pressable>
             {showThoughts && !over && (
@@ -418,9 +550,14 @@ function PlayTwin({ username, model }: { username: string; model: TwinInfo | nul
             )}
           </View>
           {sans.length > 0 && (
-            <Text style={[font.mono, { lineHeight: 20 }]}>
-              {sans.map((s, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${s}` : s)).join(' ')}
-            </Text>
+            <View style={{ gap: space(2) }}>
+              <Text style={[font.mono, { lineHeight: 20 }]}>
+                {sans.map((s, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${s}` : s)).join(' ')}
+              </Text>
+              <View style={{ flexDirection: 'row' }}>
+                <Button title={copied ? 'Copied' : Platform.OS === 'web' ? 'Copy PGN' : 'Share PGN'} kind="secondary" icon={copied ? 'check' : 'copy'} onPress={exportPgn} />
+              </View>
+            </View>
           )}
         </View>
       </View>
@@ -548,6 +685,8 @@ function Row({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space(4), alignItems: 'flex-start' },
+  chip: { paddingHorizontal: space(3), paddingVertical: space(1.5), borderRadius: 999, borderWidth: 1, borderColor: colors.line },
+  chipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
   heroLeft: { width: 420, backgroundColor: colors.sidebar, padding: space(6), gap: space(2) },
   trait: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingHorizontal: space(3), paddingVertical: space(2), borderRadius: radius.md },
   fenInput: {

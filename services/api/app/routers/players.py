@@ -27,6 +27,7 @@ from ..schemas import (
     TwinMoveIn,
     ValidationOut,
 )
+from ..services import backup
 from ..services import engine as engine_svc
 from ..services import insights as insights_svc
 from ..services import peer as peer_svc
@@ -105,6 +106,26 @@ def _player_out(session: Session, player: Player) -> PlayerOut:
     except engine_svc.EngineUnavailable:
         out.engine_available = False
     return out
+
+
+@router.get("/-/twins")
+def list_twins(session: DbSession) -> list[dict]:
+    """Every trained Chess twin on this server, so you can play anyone's twin, not just your own."""
+    from ..services.handles import make_handle
+
+    rows = session.execute(select(Player, TwinModel).join(TwinModel, TwinModel.player_id == Player.id).order_by(Player.display_name)).all()
+    return [
+        {
+            "handle": make_handle(p.platform, p.username),
+            "name": p.display_name or p.username,
+            "platform": p.platform,
+            "rating": t.rating,
+            "games": t.games,
+            "twin_top1_pct": (t.metrics or {}).get("twin_top1_pct"),
+            "trained_at": t.trained_at.isoformat(),
+        }
+        for p, t in rows
+    ]
 
 
 @router.post("/{username}/import", response_model=PlayerOut, status_code=202)
@@ -267,6 +288,7 @@ def delete_player(username: str, session: DbSession):
     player = _player_or_404(session, username)
     session.delete(player)
     session.commit()
+    backup.after_delete()  # and from the backups
 
 
 @router.get("/{username}/study", response_model=StudyPlanOut)

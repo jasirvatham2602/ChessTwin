@@ -29,3 +29,6 @@ def test_too_few_games(session):
 def test_validation_endpoint(client):
     body = client.get("/players/testplayer/validation").json()
     assert body["status"] == "ok" and body["checked"] >= 2
+    # Baseline: raw differences with no statistical filters, checked the same way.
+    b = body["baseline"]
+    assert b["checked"] >= body["checked"] and 0 <= b["held_up"] <= b["checked"] and b["chance_pct"] == 50

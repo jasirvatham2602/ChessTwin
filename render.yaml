@@ -11,15 +11,23 @@ services:
         fromDatabase:
           name: repertoire-coach-db
           property: connectionString
+      # Lichess asks API clients to identify themselves: put your email or Lichess username here.
       - key: CHESSAPP_USER_AGENT
-        value: "RepertoireCoach/1.0 (portfolio project; contact: you@example.com)"
+        sync: false
       - key: OPENAI_API_KEY
         sync: false
   - type: web
     name: repertoire-coach-web
     runtime: static
     rootDir: apps/mobile
-    buildCommand: npm ci && EXPO_PUBLIC_API_URL=https://repertoire-coach-api.onrender.com npx expo export --platform web --output-dir dist
+    # The API's address comes from Render itself, so the web app finds it even if Render adds a suffix to the name.
+    envVars:
+      - key: API_HOST
+        fromService:
+          type: web
+          name: repertoire-coach-api
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+    buildCommand: npm ci && EXPO_PUBLIC_API_URL=https://$API_HOST npx expo export --platform web --output-dir dist
     staticPublishPath: dist
     routes:
       - type: rewrite
