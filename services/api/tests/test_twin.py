@@ -77,7 +77,8 @@ def test_endpoints(client, session_factory, monkeypatch, with_policy):
     monkeypatch.setattr(db_module, "SessionLocal", session_factory)
     r = client.get("/players/testplayer/twin").json()
     assert r["available"] and r["model"] is None
-    assert client.post("/players/testplayer/twin/train").status_code == 202  # runs as a background task
+    assert client.post("/players/testplayer/twin/train").status_code == 202  # runs in the background
+    twin._jobs.join()
     r = client.get("/players/testplayer/twin").json()
     assert r["status"]["state"] == "done" and r["model"]["twin_top1_pct"] > 0
     mv = client.post("/players/testplayer/twin/move", json={"fen": chess.Board().fen(), "temperature": 1}).json()
@@ -134,6 +135,7 @@ def test_forecast_between_two_twins(client, session, session_factory, monkeypatc
     assert r == {"ready": False, "missing": ["you", "opponent"]}
     for who in ("testplayer", "rival"):
         assert client.post(f"/players/{who}/twin/train").status_code == 202
+    twin._jobs.join()
     r = client.get("/players/testplayer/twin/forecast?opponent=rival").json()
     assert r["ready"]
     for color in ("white", "black"):

@@ -23,15 +23,18 @@ FETCHERS = {"lichess": lichess.iter_user_games, "chesscom": chesscom.iter_user_g
 
 
 def find_player(session: Session, handle: str) -> Player | None:
+    """Every lookup of a player by name goes through here, so one account can never reach another's data."""
     platform, name = parse_handle(handle)
-    return session.scalar(select(Player).where(Player.platform == platform, Player.username == name.lower()))
+    return session.scalar(
+        select(Player).where(Player.user_id == session.info.get("user_id"), Player.platform == platform, Player.username == name.lower())
+    )  # == None becomes IS NULL: without accounts, players have no owner
 
 
 def get_or_create_player(session: Session, handle: str) -> Player:
     platform, name = parse_handle(handle)
     player = find_player(session, handle)
     if player is None:
-        player = Player(platform=platform, username=name.lower(), display_name=name)
+        player = Player(user_id=session.info.get("user_id"), platform=platform, username=name.lower(), display_name=name)
         session.add(player)
         session.commit()
     return player
@@ -47,7 +50,11 @@ def import_games(
     stored = skipped = 0
     newest_ms = player.latest_game_ms or 0
     pending = 0
+    # An account's storage is limited; a server without accounts is its owner's own business.
+    room = settings.max_games_per_player - len(existing) if player.user_id is not None else None
     for raw in games:
+        if room is not None and stored >= room:
+            break
         newest_ms = max(newest_ms, raw.get("endTime") or raw.get("createdAt") or 0)
         if raw.get("id") in existing:
             skipped += 1
@@ -82,11 +89,14 @@ def run_import(
     max_games: int | None = None,
     perf_types: list[str] | None = None,
     fetch: Callable[..., Iterable[dict[str, Any]]] | None = None,
+    queue_twin: bool = False,
 ) -> None:
     """Background job entry point. Incremental: only games newer than the last import are fetched."""
     session = session_factory()
+    player_id = None
     try:
         player = get_or_create_player(session, username)
+        player_id = player.id
         player.import_status = "running"
         player.import_error = None
         player.import_done = 0
@@ -104,16 +114,28 @@ def run_import(
         player.import_status = "done"
         player.last_synced_at = datetime.now(UTC).replace(tzinfo=None)
         session.commit()
-        _refresh_twin(session, player)
+        if not queue_twin:
+            _refresh_twin(session, player)
+        elif _twin_possible():
+            from . import twin
+
+            twin.enqueue(player.id)
     except Exception as exc:  # report any failure on the player row for the app to show
         session.rollback()
         log.exception("import failed for %s", username)
-        player = get_or_create_player(session, username)
-        player.import_status = "error"
-        player.import_error = str(exc)[:500]
-        session.commit()
+        player = session.get(Player, player_id, populate_existing=True) if player_id else None
+        if player is not None:  # it may have been deleted meanwhile: don't bring it back
+            player.import_status = "error"
+            player.import_error = str(exc)[:500]
+            session.commit()
     finally:
         session.close()
+
+
+def _twin_possible() -> bool:
+    from . import twin
+
+    return twin.policy_available()
 
 
 def _refresh_twin(session: Session, player: Player) -> None:
@@ -124,8 +146,8 @@ def _refresh_twin(session: Session, player: Player) -> None:
         return
     try:
         twin.train(session, player)
-    except ValueError:
-        pass  # not enough moves yet
+    except ValueError:  # not enough moves yet
+        twin._status[player.id] = {"state": "idle"}
     except Exception:  # the import itself succeeded: never fail it because of the twin
         log.exception("twin refresh failed for %s", player.handle)
         twin._status[player.id] = {"state": "idle"}

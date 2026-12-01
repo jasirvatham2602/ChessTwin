@@ -116,8 +116,9 @@ def analyze_player(
             done += 1
             if progress:
                 progress(done, len(games))
-            if done % 10 == 0:
-                session.commit()
+            # After every game: SQLite has one writer, and an open transaction would keep everyone else from
+            # saving anything (even signing in) while the engine thinks about the next game.
+            session.commit()
     session.commit()
     rebuild_insights(session, player)
     return done

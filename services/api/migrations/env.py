@@ -45,14 +45,29 @@ def run_migrations_online() -> None:
 
 
 def _run(connection) -> None:
+    if connection.dialect.name == "sqlite":
+        # Rebuilding a table drops the old copy, which would cascade to every row that refers to it. Must be set
+        # outside a transaction; the connection is thrown away afterwards (make_engine turns them on for others).
+        connection.commit()
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
+        # Everything or nothing: Python's driver would otherwise start a transaction too late and leave a failed
+        # migration half done, which could never be run again.
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
+        transactional_ddl=True,
         # SQLite can't ALTER most things in place; batch mode rebuilds tables instead.
         render_as_batch=connection.dialect.name == "sqlite",
     )
-    with context.begin_transaction():
-        context.run_migrations()
+    try:
+        with context.begin_transaction():
+            context.run_migrations()
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
 
 
 if context.is_offline_mode():

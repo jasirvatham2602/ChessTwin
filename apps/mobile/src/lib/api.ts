@@ -194,12 +194,46 @@ export interface ChatMessage {
   content: string;
 }
 
+export interface AccountUser {
+  username: string;
+  has_password: boolean;
+  has_google: boolean;
+}
+
+export interface Session {
+  /** A server with one shared password (no accounts). */
+  sign_in: boolean;
+  accounts: boolean;
+  google: boolean;
+  invite_required: boolean;
+  user: AccountUser | null;
+}
+
+export interface SignedIn {
+  user: AccountUser;
+  recovery_code?: string;
+}
+
+export interface Conversation {
+  id: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  reply: Omit<ChatReply, 'answer' | 'conversation_id'> | null;
+}
+
 export interface ChatReply {
   answer: string;
   mode: 'llm' | 'offline';
   citations: { game_id: number; ply: number; label: string }[];
   insights_used: string[];
   unverified_numbers: string[];
+  conversation_id: number | null;
 }
 
 export interface ChatStatus {
@@ -559,6 +593,17 @@ function qs(params: Query): string {
   return s ? `?${s}` : '';
 }
 
+let accountsOn = false;
+let unauthorized: (() => void) | null = null;
+
+/** Called when the server says nobody is signed in (servers with accounts). Returns how to stop. */
+export function onUnauthorized(f: () => void) {
+  unauthorized = f;
+  return () => {
+    unauthorized = null;
+  };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return requestRaw<T>(path, init);
 }
@@ -573,10 +618,14 @@ async function requestRaw<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, `Can't reach the API${API_URL ? ` at ${API_URL}` : ''}. Is the server running?`);
   }
-  if (res.status === 401 && RNPlatform.OS === 'web') {
-    // The shared sign-in ran out (or the password changed): back to the sign-in page, then here again.
-    const here = window.location.pathname + window.location.search;
-    window.location.assign(`/login?next=${encodeURIComponent(here)}`);
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    if (accountsOn) {
+      unauthorized?.(); // the session ended: the account gate shows the sign-in screen
+    } else if (RNPlatform.OS === 'web') {
+      // The shared sign-in ran out (or the password changed): back to the sign-in page, then here again.
+      const here = window.location.pathname + window.location.search;
+      window.location.assign(`/login?next=${encodeURIComponent(here)}`);
+    }
   }
   if (!res.ok) {
     let detail = res.statusText;
@@ -605,7 +654,27 @@ export function platformOf(handle: string): Platform {
 export const PLATFORM_LABEL: Record<Platform, string> = { lichess: 'Lichess', chesscom: 'Chess.com', pgn: 'PGN upload' };
 
 export const api = {
-  session: () => request<{ sign_in: boolean }>('/session'),
+  session: async () => {
+    const s = await request<Session>('/session');
+    accountsOn = s.accounts;
+    return s;
+  },
+  signIn: (username: string, password: string) => request<SignedIn>('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  signUp: (username: string, password: string, invite?: string) =>
+    request<SignedIn>('/auth/signup', { method: 'POST', body: JSON.stringify({ username, password, invite }) }),
+  recover: (username: string, code: string, password: string) =>
+    request<SignedIn>('/auth/recover', { method: 'POST', body: JSON.stringify({ username, code, password }) }),
+  signOut: () => request<void>('/auth/logout', { method: 'POST' }),
+  googleStart: (body: { invite?: string; link?: boolean; password?: string }) => request<{ url: string }>('/auth/google/start', { method: 'POST', body: JSON.stringify(body) }),
+  setPassword: (password: string, current?: string) =>
+    request<void>('/me/password', { method: 'POST', body: JSON.stringify({ password, current }) }),
+  unlinkGoogle: (password: string) => request<void>('/me/google', { method: 'DELETE', body: JSON.stringify({ password }) }),
+  newRecoveryCode: (password?: string) =>
+    request<{ recovery_code: string }>('/me/recovery-code', { method: 'POST', body: JSON.stringify({ password }) }),
+  signOutEverywhere: () => request<void>('/me/sign-out-everywhere', { method: 'POST' }),
+  deleteAccount: (username: string, password?: string) =>
+    request<void>('/me', { method: 'DELETE', body: JSON.stringify({ username, password }) }),
+  players: () => request<Player[]>('/players'),
   startImport: (username: string, body: { max_games?: number; perf_types?: string[] }, force = false) =>
     request<Player>(`${u(username)}/import${qs({ force: force || undefined })}`, {
       method: 'POST',
@@ -651,6 +720,13 @@ export const api = {
     request<Forecast>(`${u(username)}/twin/forecast${qs({ opponent: opponent.trim().toLowerCase() })}`),
   style: (username: string) => request<StyleReport>(`${u(username)}/style`),
   chatStatus: () => request<ChatStatus>('/chat/status'),
-  chat: (username: string, messages: ChatMessage[]) =>
-    request<ChatReply>(`${u(username)}/chat`, { method: 'POST', body: JSON.stringify({ messages }) }),
+  /** Ask the coach and save the exchange (in a new conversation if there is no id yet). */
+  chat: (username: string, question: string, conversation_id: number | null) =>
+    request<ChatReply>(`${u(username)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify({ messages: [{ role: 'user', content: question }], save: true, conversation_id }),
+    }),
+  conversations: (username: string) => request<Conversation[]>(`${u(username)}/conversations`),
+  conversation: (username: string, id: number) => request<Conversation & { messages: SavedMessage[] }>(`${u(username)}/conversations/${id}`),
+  deleteConversation: (username: string, id: number) => request<void>(`${u(username)}/conversations/${id}`, { method: 'DELETE' }),
 };

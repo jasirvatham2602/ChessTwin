@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 from starlette.exceptions import HTTPException
 from starlette.staticfiles import StaticFiles
 
-API_PREFIXES = {"players", "chat", "demo", "health", "session", "login", "logout", "docs", "openapi.json", "redoc"}
+API_PREFIXES = {"players", "chat", "demo", "health", "session", "login", "logout", "auth", "me", "docs", "openapi.json", "redoc"}
 
 
 class WebApp(StaticFiles):

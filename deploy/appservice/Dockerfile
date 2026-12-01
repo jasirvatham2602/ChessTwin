@@ -34,7 +34,9 @@ ENV PYTHONUNBUFFERED=1 \
     CHESSAPP_DATABASE_URL=sqlite:////var/lib/repertoire/chessapp.db \
     CHESSAPP_BACKUP_DIR=/home/repertoire/backups \
     CHESSAPP_WEB_DIR=/srv/web \
+    CHESSAPP_ACCOUNTS=1 \
     CHESSAPP_REQUIRE_SIGN_IN=1 \
+    CHESSAPP_BACKUP_INTERVAL_S=60 \
     CHESSAPP_BEHIND_PROXY=1
 EXPOSE 8000
 CMD ["sh", "/start.sh"]

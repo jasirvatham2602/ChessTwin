@@ -1,0 +1,187 @@
+import { useMutation } from '@tanstack/react-query';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Field, RecoveryCode } from '@/components/account-ui';
+import { Button, Card, ErrorBox, Icon, Segmented } from '@/components/ui';
+import { api, type Session } from '@/lib/api';
+import { colors, font, radius, space } from '@/lib/theme';
+
+type Mode = 'in' | 'up' | 'recover';
+
+const GOOGLE_PROBLEMS: Record<string, string> = {
+  invite: 'No account uses that Google login yet. Create one here with an invite code, then choose Google.',
+  linked_elsewhere: 'That Google login already belongs to another account here.',
+  cancelled: 'Google sign-in was cancelled.',
+  failed: "Google sign-in didn't work. Please try again.",
+  off: "Google sign-in isn't set up on this server.",
+};
+
+/** What went wrong with Google, if we just came back from there. Removed from the address so it shows once. */
+export function googleProblem(): string | null {
+  if (Platform.OS !== 'web') return null;
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get('sign_in_error');
+  return code ? (GOOGLE_PROBLEMS[code] ?? GOOGLE_PROBLEMS.failed) : null;
+}
+
+export function clearGoogleProblem() {
+  if (Platform.OS !== 'web') return;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('sign_in_error')) return;
+  url.searchParams.delete('sign_in_error');
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+}
+
+export function SignIn({ session, onHold, onDone }: { session: Session; onHold: () => void; onDone: () => Promise<void> }) {
+  const insets = useSafeAreaInsets();
+  const [mode, setMode] = useState<Mode>('in');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [invite, setInvite] = useState('');
+  const [code, setCode] = useState('');
+  const [problem, setProblem] = useState(googleProblem);
+  const [recovery, setRecovery] = useState<string | null>(null);
+
+  const go = useMutation({
+    mutationFn: () =>
+      mode === 'in'
+        ? api.signIn(username, password)
+        : mode === 'up'
+          ? api.signUp(username, password, invite || undefined)
+          : api.recover(username, code, password),
+    onSuccess: (r) => {
+      if (!r.recovery_code) return onDone();
+      onHold(); // before anything can notice that someone is signed in and leave this screen
+      setRecovery(r.recovery_code);
+    },
+  });
+  const finish = useMutation({ mutationFn: onDone });
+  useEffect(clearGoogleProblem, []);
+  const google = useMutation({
+    mutationFn: () => api.googleStart({ invite: mode === 'up' ? invite || undefined : undefined }),
+    onSuccess: (r) => window.location.assign(r.url),
+  });
+
+  const pick = (m: Mode) => {
+    setMode(m);
+    setPassword('');
+    setProblem(null);
+    go.reset();
+    google.reset();
+  };
+  const ready =
+    !!username.trim() && !!password && (mode !== 'up' || !session.invite_required || !!invite.trim()) && (mode !== 'recover' || !!code.trim());
+  const submit = () => ready && !go.isPending && go.mutate();
+  const error = go.error?.message ?? google.error?.message ?? problem;
+  const showGoogle = session.google && Platform.OS === 'web' && mode !== 'recover';
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, space(6)), paddingBottom: Math.max(insets.bottom, space(6)) }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.box}>
+          <View style={styles.logo}>
+            <View style={styles.mark}>
+              <Text style={{ fontSize: 24, color: colors.sidebar, marginTop: -2 }}>♞</Text>
+            </View>
+            <Text style={font.title}>Repertoire Coach</Text>
+          </View>
+          {recovery ? (
+            <Card>
+              <RecoveryCode code={recovery} />
+              <Button title={finish.isPending ? 'One moment…' : "I've saved it"} full onPress={() => finish.mutate()} disabled={finish.isPending} />
+              {finish.error && <ErrorBox error={finish.error} />}
+            </Card>
+          ) : (
+            <Card>
+              {mode === 'recover' ? (
+                <Text style={font.h2}>Reset your password</Text>
+              ) : (
+                <Segmented
+                  options={[
+                    { label: 'Sign in', value: 'in' as Mode },
+                    { label: 'Create account', value: 'up' as Mode },
+                  ]}
+                  value={mode}
+                  onChange={pick}
+                />
+              )}
+              <View style={{ gap: space(4), marginTop: space(4) }}>
+                {error && (
+                  <View style={styles.error} accessibilityRole="alert">
+                    <Icon name="alert-circle" size={16} color={colors.bad} />
+                    <Text style={[font.small, { color: colors.bad, flex: 1 }]}>{error}</Text>
+                  </View>
+                )}
+                {mode === 'up' && session.invite_required && (
+                  <Field label="Invite code" value={invite} onChangeText={setInvite} secret hint="Ask the person who runs this site." autoComplete="off" />
+                )}
+                <Field label="Username" value={username} onChangeText={setUsername} autoComplete="username" onSubmit={submit} />
+                {mode === 'recover' && <Field label="Recovery code" value={code} onChangeText={setCode} autoComplete="off" onSubmit={submit} />}
+                <Field
+                  label={mode === 'recover' ? 'New password' : 'Password'}
+                  value={password}
+                  onChangeText={setPassword}
+                  secret
+                  hint={mode === 'in' ? undefined : '10 characters or more.'}
+                  autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+                  onSubmit={submit}
+                />
+                <Button
+                  title={go.isPending ? 'One moment…' : mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Set new password'}
+                  full
+                  onPress={submit}
+                  disabled={!ready || go.isPending}
+                />
+                {showGoogle && (
+                  <>
+                    <View style={styles.or}>
+                      <View style={styles.line} />
+                      <Text style={font.tiny}>or</Text>
+                      <View style={styles.line} />
+                    </View>
+                    <Button
+                      title={google.isPending ? 'Opening Google…' : 'Continue with Google'}
+                      kind="secondary"
+                      full
+                      onPress={() => google.mutate()}
+                      disabled={google.isPending || (mode === 'up' && session.invite_required && !invite.trim())}
+                    />
+                  </>
+                )}
+                <Button
+                  title={mode === 'recover' ? 'Back to sign in' : 'Forgot your password?'}
+                  kind="link"
+                  onPress={() => pick(mode === 'recover' ? 'in' : 'recover')}
+                />
+              </View>
+            </Card>
+          )}
+          {!recovery && (
+          <Text style={[font.tiny, { textAlign: 'center' }]}>
+            Your players, drills, chess twins and chats are visible only to you and whoever runs this server.{' '}
+            <Text style={{ textDecorationLine: 'underline' }} onPress={() => router.push('/privacy')} accessibilityRole="link">
+              Privacy policy
+            </Text>
+          </Text>
+          )}
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space(4) },
+  box: { width: '100%', maxWidth: 420, gap: space(4) },
+  logo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space(3) },
+  mark: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
+  error: { flexDirection: 'row', gap: space(2), alignItems: 'flex-start', backgroundColor: colors.badSoft, borderRadius: radius.md, padding: space(3) },
+  or: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
+  line: { flex: 1, height: 1, backgroundColor: colors.line },
+});

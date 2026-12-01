@@ -312,7 +312,3 @@ def repertoire_for_chat(r: dict) -> dict:
 
 def dumps(x: Any) -> str:
     return json.dumps(x, default=str, ensure_ascii=False)
-
-
-def player_exists(session: Session, username: str) -> Player | None:
-    return session.scalar(select(Player).where(Player.username == username.lower()))

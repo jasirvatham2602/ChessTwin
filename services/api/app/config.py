@@ -21,6 +21,18 @@ class Settings(BaseSettings):
     session_secret: str | None = None
     # Refuse to start without them, so a misconfigured public server can't come up open.
     require_sign_in: bool = False
+    # User accounts: each one has private players, drills, twins and chats. A site password, if set, becomes the
+    # invite code for creating an account. Needs CHESSAPP_SESSION_SECRET.
+    accounts: bool = False
+    # Google sign-in (optional): an OAuth client of type "Web application", and this site's own address.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    public_url: str | None = None  # like https://example.com, no slash at the end
+    max_players_per_user: int = 20
+    max_games_per_import: int = 2000  # with accounts on
+    max_games_per_player: int = 5000  # with accounts on
+    chat_daily_limit_total: int = 300  # all accounts together, so the AI bill has a ceiling
+
     # Behind a proxy that adds the visitor's address to the end of X-Forwarded-For (Azure App Service).
     behind_proxy: bool = False
 
@@ -43,7 +55,7 @@ class Settings(BaseSettings):
     openai_api_key: str | None = Field(default=None, validation_alias=AliasChoices("CHESSAPP_OPENAI_API_KEY", "OPENAI_API_KEY"))
     openai_model: str = "gpt-6.2-sol"
     openai_base_url: str = "https://api.openai.com/v1"
-    chat_daily_limit: int = 50  # messages per analyzed username per day
+    chat_daily_limit: int = 50  # messages per account per day (per analyzed username without accounts)
 
     # Stockfish worker for games without engine analysis (found on PATH if not set).
     stockfish_path: str | None = None

@@ -3,19 +3,20 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 
-import { PlayerProvider } from '@/lib/player';
+import { AccountGate } from '@/lib/account';
 import { colors } from '@/lib/theme';
 
 export default function RootLayout() {
   const [client] = useState(
     () =>
+      // Holds only who is signed in; each account gets its own cache (see lib/account).
       new QueryClient({
         defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
       }),
   );
   return (
     <QueryClientProvider client={client}>
-      <PlayerProvider>
+      <AccountGate>
         <StatusBar style="dark" />
         <Stack
           screenOptions={{
@@ -26,9 +27,10 @@ export default function RootLayout() {
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="account" options={{ title: 'Account' }} />
           <Stack.Screen name="privacy" options={{ title: 'Privacy' }} />
         </Stack>
-      </PlayerProvider>
+      </AccountGate>
     </QueryClientProvider>
   );
 }

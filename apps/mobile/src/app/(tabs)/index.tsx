@@ -91,7 +91,7 @@ function Onboarding({ player, missing }: { player: Player | undefined; missing: 
   return (
     <Screen title="Your decisions," highlight="in context." subtitle="See how you really play, compared with players at your rating, with an AI coach that cites your own games.">
       <View style={[styles.row, width < WIDE && { flexDirection: 'column' }]}>
-        <Card style={{ flex: 1.3 }} title="Analyze a player" subtitle="Any public Lichess or Chess.com username, yours or an opponent's. No account needed.">
+        <Card style={{ flex: 1.3 }} title="Analyze a player" subtitle="Any public Lichess or Chess.com username, yours or an opponent's.">
           <Segmented options={PLATFORM_OPTIONS} value={platform} onChange={setPlatform} />
           <View style={styles.inputRow}>
             <TextInput
@@ -150,7 +150,7 @@ function Onboarding({ player, missing }: { player: Player | undefined; missing: 
           {player?.import_status === 'error' && <ErrorBox error={`Import failed: ${player.import_error ?? 'unknown error'}`} />}
           {(start.error || upload.error || demo.error) && <ErrorBox error={start.error || upload.error || demo.error} />}
           <View style={styles.demoRow}>
-            <Text style={font.small}>No account handy?</Text>
+            <Text style={font.small}>Just looking?</Text>
             <Button title={demo.isPending ? 'Loading demo…' : 'Try demo data'} kind="secondary" onPress={() => demo.mutate()} disabled={demo.isPending} />
           </View>
         </Card>

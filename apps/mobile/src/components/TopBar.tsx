@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View, type HostInstance } from 'react-native';
 
+import { useAccount } from '@/lib/account';
 import { api, PLATFORM_LABEL, platformOf, type Player } from '@/lib/api';
 import { hovered } from '@/lib/format';
 import { usePlayer } from '@/lib/player';
@@ -85,7 +86,8 @@ function PlayerMenu({ player, close }: { player: Player | undefined; close: () =
   const { setUsername } = usePlayer();
   const qc = useQueryClient();
   const [armed, setArmed] = useState(false);
-  const session = useQuery({ queryKey: ['session'], queryFn: api.session, enabled: Platform.OS === 'web', staleTime: Infinity, retry: false });
+  const { user, session } = useAccount();
+  const others = useQuery({ queryKey: ['players'], queryFn: api.players, staleTime: 10_000 });
   const refresh = useMutation({
     mutationFn: () => api.startImport(player!.handle, {}),
     onSuccess: (p) => qc.setQueryData(['player', p.handle], p),
@@ -131,6 +133,20 @@ function PlayerMenu({ player, close }: { player: Player | undefined; close: () =
       {player && player.games_without_evals > 0 && player.engine_available && player.analysis_status !== 'running' && (
         <MenuItem icon="cpu" label={`Analyze ${player.games_without_evals} games with Stockfish`} onPress={() => analyze.mutate()} />
       )}
+      {(others.data ?? [])
+        .filter((p) => p.handle !== player?.handle)
+        .slice(0, 8)
+        .map((p) => (
+          <MenuItem
+            key={p.handle}
+            icon="user"
+            label={`${p.display_name} · ${PLATFORM_LABEL[platformOf(p.handle)]}`}
+            onPress={() => {
+              setUsername(p.handle);
+              close();
+            }}
+          />
+        ))}
       <MenuItem
         icon="user-plus"
         label="Analyze another player"
@@ -141,7 +157,8 @@ function PlayerMenu({ player, close }: { player: Player | undefined; close: () =
         }}
       />
       <MenuItem icon="shield" label="Privacy policy" onPress={() => (close(), router.push('/privacy'))} />
-      {session.data?.sign_in && <MenuItem icon="log-out" label="Sign out" onPress={signOut} />}
+      {user && <MenuItem icon="settings" label={`Account (${user.username})`} onPress={() => (close(), router.push('/account'))} />}
+      {session.sign_in && Platform.OS === 'web' && <MenuItem icon="log-out" label="Sign out" onPress={signOut} />}
       {player && (
         <MenuItem
           icon="trash-2"

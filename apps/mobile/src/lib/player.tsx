@@ -3,7 +3,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import type { Color } from './api';
 import { loadItem, saveItem } from './storage';
 
-// The analyzed username and global filters. No accounts: the username is all we need.
+// The analyzed player and global filters.
 interface PlayerState {
   username: string | null;
   setUsername: (u: string | null) => void;
@@ -19,8 +19,9 @@ interface PlayerState {
 const Ctx = createContext<PlayerState | null>(null);
 const KEY = 'repertoire-coach:username';
 
-export function PlayerProvider({ children }: { children: ReactNode }) {
-  const [username, setUsernameState] = useState<string | null>(() => loadItem(KEY));
+export function PlayerProvider({ children, account }: { children: ReactNode; account: string | null }) {
+  const key = account ? `${KEY}:${account}` : KEY; // each account remembers its own player on this device
+  const [username, setUsernameState] = useState<string | null>(() => loadItem(key));
   const [color, setColor] = useState<Color | undefined>(undefined);
   const [speeds, setSpeeds] = useState<string[]>([]);
   const [days, setDays] = useState<number | undefined>(undefined);
@@ -28,7 +29,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     () => ({
       username,
       setUsername: (u: string | null) => {
-        saveItem(KEY, u);
+        saveItem(key, u);
         setUsernameState(u);
       },
       color,
@@ -38,7 +39,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       days,
       setDays,
     }),
-    [username, color, speeds, days],
+    [username, color, speeds, days, key],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

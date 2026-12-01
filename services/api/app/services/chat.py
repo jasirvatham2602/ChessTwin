@@ -52,9 +52,14 @@ _usage: dict[tuple[str, str], int] = defaultdict(int)
 
 
 def check_limit(username: str) -> bool:
-    key = (username.lower(), time.strftime("%Y-%m-%d"))
+    today = time.strftime("%Y-%m-%d")
+    key = (username.lower(), today)
     if _usage[key] >= settings.chat_daily_limit:
         return False
+    if settings.accounts:  # everyone together, so the AI bill has a ceiling
+        if _usage[("", today)] >= settings.chat_daily_limit_total:
+            return False
+        _usage[("", today)] += 1
     _usage[key] += 1
     return True
 
@@ -155,6 +160,7 @@ def llm_chat(session: Session, player: Player, messages: list[dict], client: htt
                 "input": context,
                 "tools": TOOL_SPECS,
             }
+            session.commit()  # give the database connection back while the answer is written
             r = client.post("/responses", json=body)
             if r.status_code >= 400:
                 raise RuntimeError(f"OpenAI API error {r.status_code}: {r.text[:300]}")

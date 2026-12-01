@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
@@ -6,7 +6,8 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { TopBar } from '@/components/TopBar';
 import { Button, Card, ErrorBox, Icon } from '@/components/ui';
-import { api, type ChatMessage, type ChatReply } from '@/lib/api';
+import { useAccount } from '@/lib/account';
+import { api, type ChatMessage, type SavedMessage } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
 import { loadItem, saveItem } from '@/lib/storage';
 import { colors, font, radius, space } from '@/lib/theme';
@@ -23,29 +24,68 @@ const SUGGESTIONS = [
 const CONSENT_KEY = 'repertoire-coach:ai-consent';
 
 interface Turn extends ChatMessage {
-  reply?: ChatReply;
+  reply?: SavedMessage['reply'];
 }
 
-function loadConsent(): boolean {
-  return loadItem(CONSENT_KEY) === 'yes';
-}
 
 export default function Coach() {
   const { username } = usePlayer();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
-  const [consent, setConsent] = useState(loadConsent);
+  const [chatId, setChatId] = useState<number | null>(null);
+  const [showChats, setShowChats] = useState(false);
+  const [armed, setArmed] = useState<number | null>(null);
+  const qc = useQueryClient();
+  const { user } = useAccount();
+  const consentKey = user ? `${CONSENT_KEY}:${user.username}` : CONSENT_KEY; // each account agrees for itself
+  const [consent, setConsent] = useState(() => loadItem(consentKey) === 'yes');
   const scroll = useRef<ScrollViewInstance>(null);
   const status = useQuery({ queryKey: ['chat-status'], queryFn: api.chatStatus, staleTime: Infinity });
   const { q } = useLocalSearchParams<{ q?: string }>();
   const asked = useRef<string | null>(null);
 
   // A different player means a different conversation.
-  useEffect(() => setTurns([]), [username]);
+  const shown = useRef(0); // which conversation is on screen, so a late answer can't land in another one
+  const startNew = () => {
+    shown.current += 1;
+    setTurns([]);
+    setChatId(null);
+    setShowChats(false);
+    send.reset();
+    open.reset();
+  };
+  useEffect(() => {
+    startNew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [username]);
 
+  const chats = useQuery({ queryKey: ['conversations', username], queryFn: () => api.conversations(username!), enabled: !!username });
   const send = useMutation({
-    mutationFn: (history: ChatMessage[]) => api.chat(username!, history),
-    onSuccess: (reply) => setTurns((t) => [...t, { role: 'assistant', content: reply.answer, reply }]),
+    mutationFn: ({ q }: { q: string; at: number }) => api.chat(username!, q, chatId),
+    onSuccess: (reply, { at }) => {
+      qc.invalidateQueries({ queryKey: ['conversations', username] });
+      if (at !== shown.current) return;
+      setChatId(reply.conversation_id);
+      setTurns((t) => [...t, { role: 'assistant', content: reply.answer, reply }]);
+    },
+  });
+  const open = useMutation({
+    mutationFn: ({ id }: { id: number; at: number }) => api.conversation(username!, id),
+    onSuccess: (c, { at }) => {
+      if (at !== shown.current) return; // another chat or player was opened meanwhile
+      send.reset();
+      setChatId(c.id);
+      setTurns(c.messages.map(({ role, content, reply }) => ({ role, content, reply })));
+      setShowChats(false);
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteConversation(username!, id),
+    onSuccess: (_, id) => {
+      qc.invalidateQueries({ queryKey: ['conversations', username] });
+      setArmed(null);
+      if (id === chatId) startNew();
+    },
   });
 
   const name = username?.replace(/^(chesscom|pgn):/, '') ?? '';
@@ -53,24 +93,27 @@ export default function Coach() {
 
   const ask = (text: string) => {
     const q = text.trim();
-    if (!q || !username || send.isPending || needsConsent) return;
+    if (!q || !username || send.isPending || open.isPending || needsConsent) return;
     const next: Turn[] = [...turns, { role: 'user', content: q }];
     setTurns(next);
     setDraft('');
-    send.mutate(next.map(({ role, content }) => ({ role, content })));
+    send.mutate({ q, at: shown.current });
   };
 
   // A question passed from another screen ("Ask the coach" buttons) is sent once.
   useEffect(() => {
-    if (q && username && q !== asked.current && status.data && !needsConsent) {
+    if (!q) {
+      asked.current = null;
+    } else if (username && q !== asked.current && status.data && !needsConsent && !send.isPending && !open.isPending) {
       asked.current = q;
+      router.setParams({ q: undefined }); // so a reload or a new sign-in doesn't ask it again
       ask(q);
     }
   });
 
   const agree = () => {
     setConsent(true);
-    saveItem(CONSENT_KEY, 'yes');
+    saveItem(consentKey, 'yes');
   };
 
   if (!username) return <NeedsPlayer />;
@@ -92,6 +135,34 @@ export default function Coach() {
               <Text style={font.small}>Ask anything about {name}'s games. Every number is checked against the statistics, with links to the games.</Text>
             </View>
           </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+            <Button title={`Saved chats${chats.data?.length ? ` (${chats.data.length})` : ''}`} icon="clock" kind="secondary" onPress={() => setShowChats(!showChats)} />
+            {turns.length > 0 && <Button title="New chat" icon="plus" kind="secondary" onPress={startNew} disabled={send.isPending} />}
+          </View>
+          {showChats && (
+            <Card title="Saved chats" icon="clock">
+              {chats.data?.length === 0 && <Text style={font.small}>Your chats about {name} will appear here.</Text>}
+              {(chats.error || open.error || remove.error) && <ErrorBox error={chats.error || open.error || remove.error} />}
+              {(chats.data ?? []).map((c) => (
+                <View key={c.id} style={styles.chatRow}>
+                  <Pressable onPress={() => open.mutate({ id: c.id, at: ++shown.current })} disabled={send.isPending} style={{ flex: 1, minWidth: 0 }} accessibilityRole="button" accessibilityLabel={`Open chat: ${c.title}`}>
+                    <Text style={[font.body, c.id === chatId && { fontWeight: '700' }]} numberOfLines={1}>
+                      {c.title}
+                    </Text>
+                    <Text style={font.tiny}>{new Date(`${c.updated_at}Z`).toLocaleString()}</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => (armed === c.id ? remove.mutate(c.id) : setArmed(c.id))}
+                    accessibilityRole="button"
+                    accessibilityLabel={armed === c.id ? `Tap again to delete chat: ${c.title}` : `Delete chat: ${c.title}`}
+                    style={{ padding: space(2) }}
+                  >
+                    {armed === c.id ? <Text style={[font.tiny, { color: colors.bad, fontWeight: '700' }]}>Delete?</Text> : <Icon name="trash-2" size={16} color={colors.muted} />}
+                  </Pressable>
+                </View>
+              ))}
+            </Card>
+          )}
           {needsConsent && (
             <Card>
               <Text style={font.h2}>Before you chat</Text>
@@ -219,6 +290,7 @@ const styles = StyleSheet.create({
   user: { backgroundColor: colors.limeSoft, borderWidth: 1, borderColor: '#E3F0B4' },
   coach: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
   verified: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), alignSelf: 'flex-start', marginTop: space(3), backgroundColor: colors.goodSoft, borderRadius: radius.sm, paddingHorizontal: space(2.5), paddingVertical: space(1.5) },
+  chatRow: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(2), borderBottomWidth: 1, borderBottomColor: colors.line },
   citations: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
   citation: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, borderRadius: radius.sm, paddingHorizontal: space(3), paddingVertical: space(2), maxWidth: 300 },
   composer: { borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.card, padding: space(3), alignItems: 'center' },

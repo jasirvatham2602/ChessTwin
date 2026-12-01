@@ -5,7 +5,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..db import SessionLocal, get_session
+from ..config import settings
+from ..db import get_session, session_for
 from ..models import Game, Insight, Player, TwinModel
 from ..schemas import (
     AnalyzeRequest,
@@ -59,6 +60,20 @@ def _player_or_404(session: Session, username: str) -> Player:
     return player
 
 
+def check_room(session: Session, handle: str) -> None:
+    """With accounts on, limits on what one account can store and run at once."""
+    if not settings.accounts:
+        return
+    owner = session.info.get("user_id")
+    mine = list(session.scalars(select(Player).where(Player.user_id == owner)))
+    existing = find_player(session, handle)
+    if existing is None and len(mine) >= settings.max_players_per_user:
+        raise HTTPException(422, f"You have {len(mine)} players, the most an account can hold. Delete one first.")
+    busy = [p for p in mine if p.id != (existing.id if existing else None) and "running" in (p.import_status, p.analysis_status)]
+    if busy:
+        raise HTTPException(429, f"Wait until {busy[0].display_name} is finished: one import or analysis at a time.")
+
+
 def _filters(
     color: Annotated[str | None, Query(pattern="^(white|black)$")] = None,
     speed: Annotated[list[str] | None, Query()] = None,
@@ -108,12 +123,24 @@ def _player_out(session: Session, player: Player) -> PlayerOut:
     return out
 
 
+@router.get("", response_model=list[PlayerOut])
+def list_players(session: DbSession):
+    """Your players (with accounts on), or every player on this server."""
+    owner = session.info.get("user_id")
+    return [_player_out(session, p) for p in session.scalars(select(Player).where(Player.user_id == owner).order_by(Player.display_name))]
+
+
 @router.get("/-/twins")
 def list_twins(session: DbSession) -> list[dict]:
-    """Every trained Chess twin on this server, so you can play anyone's twin, not just your own."""
+    """The trained Chess twins of your players (or, without accounts, of every player on this server)."""
     from ..services.handles import make_handle
 
-    rows = session.execute(select(Player, TwinModel).join(TwinModel, TwinModel.player_id == Player.id).order_by(Player.display_name)).all()
+    rows = session.execute(
+        select(Player, TwinModel)
+        .join(TwinModel, TwinModel.player_id == Player.id)
+        .where(Player.user_id == session.info.get("user_id"))
+        .order_by(Player.display_name)
+    ).all()
     return [
         {
             "handle": make_handle(p.platform, p.username),
@@ -142,26 +169,31 @@ def start_import(
     bad = [p for p in body.perf_types if p not in SPEEDS]
     if bad:
         raise HTTPException(422, f"Unknown perf types: {bad}")
+    check_room(session, username)
+    max_games = body.max_games
+    if settings.accounts:
+        max_games = max(1, min(max_games or settings.default_max_games, settings.max_games_per_import))
+        force = False  # unfinished imports are marked when the server starts, so none can be stuck
     player = get_or_create_player(session, username)
     if player.import_status == "running" and not force:
         return _player_out(session, player)
     player.import_status = "running"
     session.commit()
-    background.add_task(run_import, SessionLocal, username, body.max_games, body.perf_types or None)
+    background.add_task(run_import, session_for(player.user_id), player.handle, max_games, body.perf_types or None, None, True)
     return _player_out(session, player)
 
 
 @router.post("/{username}/pgn", response_model=PgnImportOut)
-def upload_pgn(username: str, body: PgnUpload, session: DbSession, background: BackgroundTasks):
+def upload_pgn(username: str, body: PgnUpload, session: DbSession):
     """Import games from PGN text. `username` is the player's name as it appears in the PGN headers."""
     if len(body.pgn) > 20_000_000:
         raise HTTPException(413, "PGN too large (20 MB max per upload)")
+    check_room(session, username)
     player, stored, skipped = import_pgn_text(session, username, body.pgn)
     if stored == 0 and skipped == 0:
         raise HTTPException(422, "No games found in that PGN.")
     if stored and twin_svc.policy_available():
-        twin_svc._status[player.id] = {"state": "running", "step": "Starting"}
-        background.add_task(twin_svc.run_training, player.id)
+        twin_svc.enqueue(player.id)
     return PgnImportOut(player=_player_out(session, player), stored=stored, skipped=skipped)
 
 
@@ -173,10 +205,11 @@ def start_analysis(username: str, body: AnalyzeRequest, background: BackgroundTa
         engine_svc.engine_command()
     except engine_svc.EngineUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
+    check_room(session, username)
     if player.analysis_status != "running":
         player.analysis_status = "running"
         session.commit()
-        background.add_task(engine_svc.run_analysis, SessionLocal, player.handle, max(1, min(body.max_games, 2000)))
+        background.add_task(engine_svc.run_analysis, session_for(player.user_id), player.handle, max(1, min(body.max_games, 2000)))
     return _player_out(session, player)
 
 
@@ -355,15 +388,18 @@ def get_twin(username: str, session: DbSession) -> dict:
 
 
 @router.post("/{username}/twin/train", status_code=202)
-def train_twin(username: str, background: BackgroundTasks, session: DbSession) -> dict:
+def train_twin(username: str, session: DbSession) -> dict:
     """Fine-tune the player's twin on their moves (runs in the background; poll GET /twin)."""
     player = _player_or_404(session, username)
     if not twin_svc.policy_available():
         raise HTTPException(503, "The Chess twin needs the base move-prediction network (CHESSAPP_POLICY_PATH) and onnxruntime.")
     if twin_svc.status(player).get("state") == "running":
         return {"status": twin_svc.status(player)}
-    twin_svc._status[player.id] = {"state": "running", "step": "Starting"}
-    background.add_task(twin_svc.run_training, player.id)
+    if settings.accounts:
+        mine = session.scalars(select(Player).where(Player.user_id == player.user_id))
+        if any(twin_svc.status(p).get("state") == "running" for p in mine):
+            raise HTTPException(429, "Wait until your other twin is trained.")
+    twin_svc.enqueue(player.id)
     return {"status": twin_svc.status(player)}
 
 

@@ -26,6 +26,7 @@ import io
 import json
 import logging
 import math
+import queue
 import threading
 import zlib
 from collections import Counter, defaultdict
@@ -49,6 +50,7 @@ log = logging.getLogger(__name__)
 
 HOLDOUT = 0.15
 MIN_POSITIONS = 200
+MAX_POSITIONS = 20_000  # about 600 games
 EPOCHS = 40
 LR = 0.05
 L2 = 1e-2
@@ -99,8 +101,9 @@ def position_id(board: chess.Board) -> str:
     return f"{board.board_fen()} {'w' if board.turn else 'b'}"
 
 
-def _forward(boards: list[chess.Board], rating: float) -> np.ndarray:
-    """Base network move scores (n, 4096)."""
+def _forward(boards: list[chess.Board], rating: float) -> list[np.ndarray]:
+    """Base network scores of each board's legal moves. The full 4096 scores per board would take 16 KB each, which
+    adds up to gigabytes over a few thousand games, so only the legal ones are kept."""
     sess = _session(policy_path())
     out = []
     r = encode_rating(rating)
@@ -108,8 +111,8 @@ def _forward(boards: list[chess.Board], rating: float) -> np.ndarray:
         chunk = boards[i : i + 1024]
         planes = np.stack([encode_board(b) for b in chunk]).astype(np.float32)
         (logits,) = sess.run(["logits"], {"planes": planes, "rating": np.repeat(r[None, :], len(chunk), axis=0)})
-        out.append(logits)
-    return np.concatenate(out)
+        out += [row[[move_index(m, b.turn) for m in b.legal_moves]] for b, row in zip(chunk, logits, strict=True)]
+    return out
 
 
 @dataclass
@@ -125,7 +128,7 @@ class _Data:
     sans: list[str] = field(default_factory=list)
 
 
-def _pack(boards: list[chess.Board], played: list[chess.Move | None], logits: np.ndarray) -> _Data:
+def _pack(boards: list[chess.Board], played: list[chess.Move | None], logits: list[np.ndarray]) -> _Data:
     moves = [list(b.legal_moves) for b in boards]
     width = max(len(m) for m in moves)
     n = len(boards)
@@ -134,8 +137,7 @@ def _pack(boards: list[chess.Board], played: list[chess.Move | None], logits: np
     target = np.zeros(n, dtype=np.int64)
     for i, (b, ms) in enumerate(zip(boards, moves, strict=True)):
         ph = phase(b)
-        idx = [move_index(m, b.turn) for m in ms]
-        base[i, : len(ms)] = logits[i, idx]
+        base[i, : len(ms)] = logits[i]
         for j, m in enumerate(ms):
             feats[i, j] = move_features(b, m, ph)
         if played[i] is not None:
@@ -217,6 +219,7 @@ def player_rating(session: Session, player: Player) -> int:
 
 # ------------------------------------------------------------------------------------------ training
 _status: dict[int, dict] = {}
+_train_lock = threading.Lock()
 _lock = threading.Lock()
 
 
@@ -265,14 +268,25 @@ def _calibrate_safety(boards: list[chess.Board], d: _Data, rows: np.ndarray, pro
 
 
 def train(session: Session, player: Player) -> TwinModel:
+    with _train_lock:  # training takes several hundred MB: one at a time, others wait their turn
+        return _train(session, player)
+
+
+def _train(session: Session, player: Player) -> TwinModel:
     """Fit the player's twin and store it. Seconds to a minute for a few hundred games."""
     if not policy_available():
         raise RuntimeError("The base move-prediction network isn't configured (CHESSAPP_POLICY_PATH).")
     _status[player.id] = {"state": "running", "step": "Reading your games"}
-    games = list(session.scalars(select(Game).where(Game.player_id == player.id).order_by(Game.played_at, Game.id)))
+    # The newest moves, oldest first: enough to learn a style, and a limit on memory.
     rows_db = session.scalars(
-        select(Move).join(Game).where(Game.player_id == player.id, Move.by_player.is_(True)).order_by(Game.played_at, Move.game_id, Move.ply)
-    ).all()
+        select(Move)
+        .join(Game)
+        .where(Game.player_id == player.id, Move.by_player.is_(True))
+        .order_by(Game.played_at.desc(), Move.game_id.desc(), Move.ply.desc())
+        .limit(MAX_POSITIONS)
+    ).all()[::-1]
+    used = {m.game_id for m in rows_db}
+    games = [g for g in session.scalars(select(Game).where(Game.player_id == player.id).order_by(Game.played_at, Game.id)) if g.id in used]
     if len(rows_db) < MIN_POSITIONS:
         raise ValueError(f"Your twin needs at least {MIN_POSITIONS} of your moves; there are {len(rows_db)}.")
     rating = player_rating(session, player)
@@ -406,13 +420,48 @@ def train(session: Session, player: Player) -> TwinModel:
     return row
 
 
+_jobs: "queue.Queue[int]" = queue.Queue()
+_waiting: set[int] = set()
+_worker: threading.Thread | None = None
+
+
+def enqueue(player_id: int) -> None:
+    """Train this player's twin in the background. One worker: training takes memory, and waiting jobs must not
+    hold the server's threads or database connections."""
+    global _worker
+    with _lock:
+        if player_id in _waiting:
+            return
+        _waiting.add(player_id)
+        _status[player_id] = {"state": "running", "step": "Waiting for its turn" if len(_waiting) > 1 else "Starting"}
+        if _worker is None or not _worker.is_alive():
+            _worker = threading.Thread(target=_work, name="twin-training", daemon=True)
+            _worker.start()
+    _jobs.put(player_id)
+
+
+def _work() -> None:
+    while True:
+        player_id = _jobs.get()
+        with _lock:
+            _waiting.discard(player_id)  # new games that arrive from now on get another turn
+        try:
+            run_training(player_id)
+        except Exception:
+            log.exception("twin worker")
+            _status[player_id] = {"state": "idle"}
+        finally:
+            _jobs.task_done()
+
+
 def run_training(player_id: int) -> None:
-    """Background task wrapper with its own session."""
+    """Train with a session of its own."""
     from ..db import SessionLocal
 
     with SessionLocal() as session:
         player = session.get(Player, player_id)
         if player is None:
+            _status.pop(player_id, None)
             return
         try:
             train(session, player)

@@ -11,20 +11,63 @@ from sqlalchemy import (
     Integer,
     JSON,
     String,
+    Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
 
 
-class Player(Base):
-    """A username we have analyzed. No accounts: anyone can analyze any public username."""
+class User(Base):
+    """An account: a password, a Google sign-in, or both. No email address is stored."""
 
-    __tablename__ = "players"
-    __table_args__ = (UniqueConstraint("platform", "username"),)
+    __tablename__ = "users"
+    __table_args__ = {"sqlite_autoincrement": True}  # never give a deleted account's id to a new one
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(32), unique=True)  # lowercased
+    password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    recovery_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class UserSession(Base):
+    """A signed-in browser or app. Only a hash of its cookie is stored."""
+
+    __tablename__ = "user_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Player(Base):
+    """A username someone has analyzed. With accounts on, each account has its own private copy."""
+
+    __tablename__ = "players"
+    __table_args__ = (
+        UniqueConstraint("user_id", "platform", "username", name="uq_players_owner_handle"),
+        # NULLs never clash in a unique constraint, so players without an owner (accounts off) need their own.
+        Index(
+            "uq_players_unowned_handle",
+            "platform",
+            "username",
+            unique=True,
+            sqlite_where=text("user_id IS NULL"),
+            postgresql_where=text("user_id IS NULL"),
+        ),
+        # Ids are never reused, so a background job for a deleted player can't write into someone else's.
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE", name="fk_players_user"), nullable=True, index=True
+    )
     platform: Mapped[str] = mapped_column(String(16), default="lichess")
     username: Mapped[str] = mapped_column(String(64), index=True)  # lowercased
     display_name: Mapped[str] = mapped_column(String(64))
@@ -188,3 +231,26 @@ class TwinModel(Base):
     rating: Mapped[int] = mapped_column(Integer)
     weights: Mapped[bytes] = mapped_column(LargeBinary)  # npz: W (embed x 4096) and b (4096), float16
     metrics: Mapped[dict] = mapped_column(JSON)  # held-out accuracy, signature moves, training details
+
+
+class Conversation(Base):
+    """A saved coach chat about one player."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class ConversationMessage(Base):
+    __tablename__ = "conversation_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))  # user|assistant
+    content: Mapped[str] = mapped_column(Text)
+    reply: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # mode, citations, checks (assistant only)
+    created_at: Mapped[datetime] = mapped_column(DateTime)

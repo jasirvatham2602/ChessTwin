@@ -76,7 +76,7 @@ function Sidebar({ current, go }: { current: string; go: (r: string) => void }) 
       <View style={{ flex: 1 }} />
       <Pressable onPress={() => router.push('/privacy')} accessibilityRole="link" style={styles.privacy}>
         <Feather name="shield" size={16} color={colors.sidebarMuted} />
-        <Text style={{ color: colors.sidebarMuted, fontSize: 13.5 }}>No account needed · data stays private</Text>
+        <Text style={{ color: colors.sidebarMuted, fontSize: 13.5 }}>How your data is handled</Text>
       </Pressable>
       <View style={styles.account}>
         <View style={styles.avatar}>

@@ -9,7 +9,13 @@ const SECTIONS: [string, string][] = [
   [
     'What the app stores',
     'Public game records you ask it to import from Lichess or Chess.com, or PGN you paste: moves, clocks, ratings, results and opening names. ' +
-      'From those it stores engine evaluations and the statistics shown in the app. There are no accounts and no passwords.',
+      'From those it stores engine evaluations, the statistics shown in the app, your drill results, your chess twins and your coach chats.',
+  ],
+  [
+    'Accounts',
+    'On servers with accounts, your username, a scrambled (hashed) password and recovery code, and when you signed up are stored. If you use Google, ' +
+      "Google's id for your account is stored, and your first name is used once to suggest a username. Your email address is not asked for or stored. " +
+      'One cookie keeps you signed in. Each account sees only its own players, drills, twins and chats; whoever runs the server can see what it stores.',
   ],
   [
     'Whose data',
@@ -19,24 +25,26 @@ const SECTIONS: [string, string][] = [
   [
     'The coach chat',
     'If the server has an AI provider configured, your questions and statistics about the analyzed games are sent to that provider (OpenAI) to write answers, ' +
-      'and only after you agree in the app. Nothing else is sent. The provider\'s own privacy terms apply to that data.',
+      'and only after you agree in the app. Nothing else is sent. The provider\'s own privacy terms apply to that data. ' +
+      'Your chats are saved so you can return to them; delete any of them on the Coach page.',
   ],
   ['What is not collected', 'No location, contacts, advertising identifiers, analytics or tracking.'],
   [
     'Deleting data',
     "In the player menu (top left of every page), “Delete this player's data” removes every game, move and finding stored for that player from the server immediately. " +
-      'If the server keeps backups, they are replaced with ones made after the deletion.',
+      'Deleting your account (Account page) removes everything in it. After either, the server\'s backups are replaced with ones made after the deletion. ' +
+      'A chat deleted on its own can stay in backups until they are replaced, normally within a week of use.',
   ],
-  ['Contact', 'Questions about this policy: see the contact address in the app store listing.'],
+  ['Contact', 'Questions about this policy: ask whoever runs the server you use.'],
 ];
 
 export default function Privacy() {
   return (
-    <Screen>
+    <Screen topBar={false} back>
       <Stack.Screen options={{ title: 'Privacy' }} />
       <Card>
         <Text style={font.title}>Privacy policy</Text>
-        <Text style={[font.small, { marginTop: space(1) }]}>Repertoire Coach · last updated 29 November 2026</Text>
+        <Text style={[font.small, { marginTop: space(1) }]}>Repertoire Coach · last updated 1 December 2026</Text>
       </Card>
       {SECTIONS.map(([title, body]) => (
         <Card key={title}>

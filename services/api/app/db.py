@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 
+from fastapi import HTTPException, Request
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -72,8 +73,10 @@ def run_migrations(url: str | None = None) -> None:
         if "players" in tables and "alembic_version" not in tables:
             cols = {c["name"] for c in insp.get_columns("moves")} if "moves" in tables else set()
             pcols = {c["name"] for c in insp.get_columns("players")}
-            if "twin_models" in tables:
+            if "conversations" in tables:
                 command.stamp(cfg, "head")  # created by create_all at the latest schema: adopt it
+            elif "twin_models" in tables:
+                command.stamp(cfg, "a3c1f0b2d9e4")
             elif "drill_attempts" in tables:
                 command.stamp(cfg, "7d5029a256bf")
             elif "best_uci" in cols:
@@ -118,7 +121,29 @@ def init_db(bind=None) -> None:
     Base.metadata.create_all(bind=bind or engine)
 
 
-def get_session() -> Iterator[Session]:
+def session_for(user_id: int | None):
+    """A session factory whose lookups only see this account's players (see importer.find_player)."""
+    return lambda: SessionLocal(info={"user_id": user_id})
+
+
+def request_user_id(request: Request) -> int | None:
+    """Who is asking. With accounts on, nobody gets a database session without being signed in."""
+    user_id = request.scope.get("user_id")
+    if settings.accounts and user_id is None:
+        raise HTTPException(401, "Please sign in.")
+    return user_id
+
+
+def get_session(request: Request) -> Iterator[Session]:
+    session = session_for(request_user_id(request))()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+def get_open_session() -> Iterator[Session]:
+    """For signing in and up, before there is a user. Never use it to look up players."""
     session = SessionLocal()
     try:
         yield session

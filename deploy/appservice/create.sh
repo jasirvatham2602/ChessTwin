@@ -31,9 +31,10 @@ read -rp "Type yes to create them: " ok
 
 read -rp "Contact for Lichess and Chess.com (email or username; sent with every import): " contact
 [[ $contact =~ ^[A-Za-z0-9@._+-]+$ ]] || { echo "Use a plain email address or username." >&2; exit 1; }
-read -rsp "Password for your site (12 characters or more): " pw; echo
+echo "Choose an invite code. People need it to create an account."
+read -rsp "Invite code (12 characters or more): " pw; echo
 read -rsp "Again: " pw2; echo
-[ "$pw" = "$pw2" ] || { echo "The passwords differ." >&2; exit 1; }
+[ "$pw" = "$pw2" ] || { echo "The codes differ." >&2; exit 1; }
 [ ${#pw} -ge 12 ] || { echo "Too short." >&2; exit 1; }
 
 umask 077

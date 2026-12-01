@@ -19,7 +19,8 @@ Portfolio project. Web, iOS and Android from one Expo codebase; Python backend.
 | Study | A plan built from the verified findings: openings to keep, openings to review (with the line where results drop most), kinds of positions to train; drills from your own costliest moves, solved on the board, with spaced repetition (missed positions come back first; solved ones after 1, 3, 7, 21, 60 days) |
 | Repertoire check | Learns your usual opening moves from your older games, then checks your latest games against them: where you left your own line (with your earlier score for the usual move vs. others), where opponents surprised you, and where your line ran out |
 | Prepare | Opponent preparation: what they play against your color, your record in those openings, the expected line until your games and theirs diverge, and their weakest kinds of positions |
-| Privacy | No accounts; one-tap deletion of a player's stored data; in-app privacy policy; consent before anything goes to OpenAI |
+| Accounts (optional) | Username and password or Google sign-in, with an optional invite code; private players, drills, twins and saved coach chats per account; recovery codes instead of email |
+| Privacy | No email addresses; one-tap deletion of a player's stored data; in-app privacy policy; consent before anything goes to OpenAI |
 | Coach | Chat grounded in the verified findings; cites games; offline mode without an API key, OpenAI tool-calling with a key; can describe your playing style and suggest openings |
 | Chess twin | A neural network fine-tuned on your own moves: play against it ("like you" or "your best version"), see what you'd likely play in any position, your signature moves, and how often it predicts your moves in games it never saw. Play anyone else's twin too (spar against your next opponent), watch your twin play theirs, and copy any game as PGN |
 | Style report | Your style in words (AI-written with every number checked, or written offline): openings, pawn structures, sharpness, castling, endgames; plus an improvement plan: new openings that lean into tested strengths, and openings, structures and endgames to practise for weak spots |
@@ -37,7 +38,7 @@ Portfolio project. Web, iOS and Android from one Expo codebase; Python backend.
 | `docker-compose.yml` | Postgres (with pgvector) + API, for local runs |
 | `render.yaml` | One-click deployment: API (Docker, with Stockfish), Postgres, web app |
 | `deploy/huggingface` | The web app and API as one Hugging Face Docker Space, with database backups (see `docs/HUGGINGFACE.md`) |
-| `deploy/appservice` | The web app and API as one container on Azure App Service, built by GitHub, with a shared password and backups (see `docs/APPSERVICE.md`) |
+| `deploy/appservice` | The web app and API as one container on Azure App Service, built by GitHub, with accounts and backups (see `docs/APPSERVICE.md`) |
 | `deploy/azure` | The web app and API on one Azure virtual machine, with HTTPS, a shared password and backups (see `docs/AZURE.md`) |
 | `docs/` | `RELEASE.md` (deploy and app store steps), `PRIVACY.md` |
 | `.github/workflows/ci.yml` | API, ML and app checks on every push (also in `docs/github-ci.yml`) |

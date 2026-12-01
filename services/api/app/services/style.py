@@ -364,4 +364,5 @@ def write(f: dict, p: dict, twin: dict | None) -> dict:
 def report(session: Session, player: Player, twin_metrics: dict | None) -> dict:
     f = facts(session, player)
     p = plan(session, player, f)
+    session.commit()  # give the database connection back while the report is written
     return {"facts": f, "plan": p, "report": write(f, p, twin_metrics)}

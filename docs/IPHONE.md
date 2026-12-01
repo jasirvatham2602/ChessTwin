@@ -11,8 +11,8 @@ Works anywhere, without your Mac, once the site is deployed (see `APPSERVICE.md`
 3. Open **Repertoire** from the home screen. It may ask for the password once more, then remembers it for 90 days,
    renewed while you use it.
 
-It updates whenever the site does, and needs an internet connection. To remove it, delete it like any app. If you change
-the site's password, everyone is asked to sign in again.
+It updates whenever the site does, and needs an internet connection. To remove it, delete it like any app. Changing your password
+signs out your other devices.
 
 ## Expo Go (the native app, while your Mac is running)
 
