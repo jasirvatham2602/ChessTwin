@@ -34,7 +34,7 @@ Use a region from the list it shows. If it prints `[]`, try `eastus2`.
 In Cloud Shell, with your own site name (part of its address), region and GitHub name in lowercase:
 
 ```text
-curl -fsSLO https://raw.githubusercontent.com/GITHUB_NAME/ChessPrint/main/deploy/appservice/create.sh
+curl -fsSLO https://raw.githubusercontent.com/GITHUB_NAME/ChessTwin/main/deploy/appservice/create.sh
 ```
 
 ```text
@@ -83,7 +83,7 @@ alert under **Cost Management → Budgets** ($15 a month).
 3. In Azure Cloud Shell, run this and paste the client ID and secret when asked (the secret doesn't show):
 
    ```text
-   curl -fsSLO https://raw.githubusercontent.com/GITHUB_NAME/ChessPrint/main/deploy/appservice/google.sh
+   curl -fsSLO https://raw.githubusercontent.com/GITHUB_NAME/ChessTwin/main/deploy/appservice/google.sh
    ```
 
    ```text
