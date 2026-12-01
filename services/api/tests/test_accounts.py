@@ -722,6 +722,8 @@ def test_storage_and_upload_limits_per_account(site, monkeypatch):
     monkeypatch.setattr(settings, "max_games_per_user", 7)
     c.post("/demo")
     assert c.get("/players").json()[0]["games_stored"] == 7
+    assert c.post("/players/me/pgn", json={"pgn": "x"}).status_code == 422
+    monkeypatch.setattr(settings, "max_games_per_user", 100)
     assert c.post("/players/me/pgn", json={"pgn": "x" * 3_100_000}).status_code == 413
     long = '[White "me"]\n[Black "x"]\n[Result "1/2-1/2"]\n\n' + " ".join(f"{i}. Nf3 Nf6 {i + 1}. Ng1 Ng8" for i in range(1, 400, 2)) + " 1/2-1/2"
     assert c.post("/players/me/pgn", json={"pgn": long}).json()["stored"] == 0

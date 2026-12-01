@@ -4,7 +4,7 @@ Everything in the repo is ready for these steps; they need your accounts, so the
 
 ## 1. Deploy the API and web app (Render, free tier to start)
 
-1. Push the repo to GitHub. CI in `.github/workflows/ci.yml` runs the API and app checks on every push. If that file is missing from your copy, run `mkdir -p .github/workflows && cp docs/github-ci.yml .github/workflows/ci.yml` first.
+1. Push the repo to GitHub. CI in `.github/workflows/ci.yml` runs the API and app checks on every push.
 2. In Render: **New → Blueprint**, pick the repo. `render.yaml` creates the API (Docker image with Stockfish), a Postgres database and the static web app.
 3. In the API service's environment, set `OPENAI_API_KEY` (optional) and change `CHESSAPP_USER_AGENT` to include your contact email (Lichess and Chess.com ask API clients to identify themselves).
 4. If the API's URL differs from `https://repertoire-coach-api.onrender.com`, update it in `render.yaml` (web build) and `apps/mobile/eas.json`.

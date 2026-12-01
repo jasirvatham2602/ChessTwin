@@ -78,6 +78,8 @@ def check_room(session: Session, handle: str) -> None:
         raise HTTPException(429, "The server is busy with other imports. Try again in a minute.")
     if session.scalar(select(func.count(Game.id))) >= settings.max_total_games:
         raise HTTPException(503, "This server's storage is full.")
+    if session.scalar(select(func.count(Game.id)).join(Player).where(Player.user_id == owner)) >= settings.max_games_per_user:
+        raise HTTPException(422, f"Your account holds {settings.max_games_per_user:,} games, the most it can. Delete a player first.")
     busy = [p for p in mine if p.id != (existing.id if existing else None) and "running" in (p.import_status, p.analysis_status)]
     if busy:
         raise HTTPException(429, f"Wait until {busy[0].display_name} is finished: one import or analysis at a time.")
