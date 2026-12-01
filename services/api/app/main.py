@@ -8,7 +8,7 @@ from .auth import SignIn
 from .config import settings
 from . import db
 from .gate import AccountGate
-from .routers import account, chat, demo, players
+from .routers import account, chat, demo, players, twin_games
 from .models import User
 from .services import google
 from .services import backup
@@ -42,8 +42,8 @@ app.add_middleware(
 )
 if settings.accounts and (not settings.session_secret or len(settings.session_secret) < 32):
     raise RuntimeError("Accounts need CHESSAPP_SESSION_SECRET (32 characters or more). Make one with: python -m app.auth")
-if settings.accounts and settings.require_sign_in and not settings.site_password_hash:
-    raise RuntimeError("Set CHESSAPP_SITE_PASSWORD_HASH (the invite code), or CHESSAPP_REQUIRE_SIGN_IN=0 to let anyone sign up.")
+if settings.accounts and settings.invite_only and not settings.site_password_hash:
+    raise RuntimeError("CHESSAPP_INVITE_ONLY needs CHESSAPP_SITE_PASSWORD_HASH (the invite code).")
 # Without accounts, one shared password can protect the whole site.
 SIGN_IN = not settings.accounts and bool(settings.require_sign_in or settings.site_password_hash or settings.session_secret)
 if settings.accounts:
@@ -54,6 +54,7 @@ elif SIGN_IN:
     SignIn(None, **SIGN_IN_OPTIONS)
     app.add_middleware(SignIn, **SIGN_IN_OPTIONS)
 app.include_router(players.router)
+app.include_router(twin_games.router)
 app.include_router(demo.router)
 app.include_router(chat.router)
 app.include_router(account.router)
@@ -70,13 +71,14 @@ def health():
 def session(request: Request, response: Response):
     """How this server handles signing in, and who is signed in."""
     response.headers["cache-control"] = "no-store"
-    out = {"sign_in": SIGN_IN, "accounts": settings.accounts, "google": False, "invite_required": False, "user": None}
+    out = {"sign_in": SIGN_IN, "accounts": settings.accounts, "google": False, "invite_required": False, "user": None, "claimable": False}
     if settings.accounts:
-        out |= {"google": google.enabled(), "invite_required": bool(settings.site_password_hash)}
+        out |= {"google": google.enabled(), "invite_required": settings.invite_only}
         if (uid := request.scope.get("user_id")) is not None:
             with db.SessionLocal() as s:
                 if user := s.get(User, uid):
                     out["user"] = account.user_out(user)
+                    out["claimable"] = account.claimable(s)
     return out
 
 

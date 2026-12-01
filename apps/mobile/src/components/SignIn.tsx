@@ -1,10 +1,12 @@
 import { useMutation } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Field, RecoveryCode } from '@/components/account-ui';
+import { Logo, Wordmark } from '@/components/Logo';
 import { Button, Card, ErrorBox, Icon, Segmented } from '@/components/ui';
 import { api, type Session } from '@/lib/api';
 import { colors, font, radius, space } from '@/lib/theme';
@@ -16,6 +18,7 @@ const GOOGLE_PROBLEMS: Record<string, string> = {
   linked_elsewhere: 'That Google login already belongs to another account here.',
   cancelled: 'Google sign-in was cancelled.',
   failed: "Google sign-in didn't work. Please try again.",
+  full: "This server isn't taking new accounts right now. Try again tomorrow.",
   off: "Google sign-in isn't set up on this server.",
 };
 
@@ -86,10 +89,9 @@ export function SignIn({ session, onHold, onDone }: { session: Session; onHold: 
       >
         <View style={styles.box}>
           <View style={styles.logo}>
-            <View style={styles.mark}>
-              <Text style={{ fontSize: 24, color: colors.sidebar, marginTop: -2 }}>♞</Text>
-            </View>
-            <Text style={font.title}>Repertoire Coach</Text>
+            <Logo size={72} />
+            <Wordmark size={26} />
+            <Text style={[font.small, { textAlign: 'center' }]}>Train on your own games. Play your chess twin.</Text>
           </View>
           {recovery ? (
             <Card>
@@ -145,10 +147,8 @@ export function SignIn({ session, onHold, onDone }: { session: Session; onHold: 
                       <Text style={font.tiny}>or</Text>
                       <View style={styles.line} />
                     </View>
-                    <Button
+                    <GoogleButton
                       title={google.isPending ? 'Opening Google…' : 'Continue with Google'}
-                      kind="secondary"
-                      full
                       onPress={() => google.mutate()}
                       disabled={google.isPending || (mode === 'up' && session.invite_required && !invite.trim())}
                     />
@@ -176,11 +176,36 @@ export function SignIn({ session, onHold, onDone }: { session: Session; onHold: 
   );
 }
 
+/** Google's own mark and colors, as their sign-in guidelines ask. */
+export function GoogleButton({ title, onPress, disabled }: { title: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" style={(st) => [styles.google, (st.pressed || disabled) && { opacity: 0.6 }]}>
+      <Svg width={20} height={20} viewBox="0 0 48 48">
+        <Path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+        <Path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+        <Path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+        <Path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+      </Svg>
+      <Text style={{ fontSize: 15, fontWeight: '600', color: '#1F1F1F' }}>{title}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space(4) },
   box: { width: '100%', maxWidth: 420, gap: space(4) },
-  logo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space(3) },
-  mark: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
+  logo: { alignItems: 'center', gap: space(2), marginBottom: space(2) },
+  google: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space(3),
+    minHeight: 48,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: '#747775',
+    backgroundColor: '#FFFFFF',
+  },
   error: { flexDirection: 'row', gap: space(2), alignItems: 'flex-start', backgroundColor: colors.badSoft, borderRadius: radius.md, padding: space(3) },
   or: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
   line: { flex: 1, height: 1, backgroundColor: colors.line },

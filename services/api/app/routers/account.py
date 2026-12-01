@@ -9,13 +9,14 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import auth
 from ..config import settings
 from ..db import get_open_session, request_user_id
 from ..gate import cookie_header, read_cookie
-from ..models import User
+from ..models import Player, User
 from ..services import accounts, backup, google
 from ..services.accounts import AccountError
 
@@ -30,8 +31,8 @@ Text = Annotated[str, Field(min_length=1, max_length=200)]
 class Limiter:
     """At most `limit` tries per key in `window` seconds."""
 
-    def __init__(self, limit: int, window: float = 15 * 60):
-        self.limit, self.window = limit, window
+    def __init__(self, limit: int, window: float = 15 * 60, message: str = "Too many tries. Wait a while and try again."):
+        self.limit, self.window, self.message = limit, window, message
         self.tries: dict[str, list[float]] = {}
         self.lock = threading.Lock()
 
@@ -40,7 +41,7 @@ class Limiter:
         with self.lock:
             self.tries = {k: r for k, v in self.tries.items() if (r := [x for x in v if t - x < self.window])}
             if any(len(self.tries.get(k, [])) >= self.limit for k in keys):
-                raise HTTPException(429, "Too many tries. Wait 15 minutes.")
+                raise HTTPException(429, self.message)
             for k in keys:
                 self.tries.setdefault(k, []).append(t)
 
@@ -53,6 +54,7 @@ class Limiter:
 sign_in_limit = Limiter(8)
 user_limit = Limiter(50)  # per account from everywhere; high, so others can't easily lock someone out
 sign_up_limit = Limiter(8, 3600)
+daily_limit: Limiter | None = None  # new accounts per day, everyone together
 
 
 def _who(request: Request) -> str:
@@ -83,12 +85,27 @@ def _signed_in(request: Request, session: Session, user: User, **extra) -> JSONR
 
 
 def _check_invite(invite: str | None) -> bool:
-    """With an invite code set, only people who have it may create an account. Returns whether one was needed."""
-    if not settings.site_password_hash:
+    """On an invite-only server, only people with the code may create an account. Returns whether one was needed."""
+    if not settings.invite_only:
         return False
-    if not invite or not auth.check_password(invite, settings.site_password_hash):
+    if not invite or not settings.site_password_hash or not auth.check_password(invite, settings.site_password_hash):
         raise HTTPException(403, "That invite code isn't right.")
     return True
+
+
+def _check_open(session: Session) -> None:
+    """A small server has room for only so many accounts."""
+    global daily_limit
+    if session.scalar(select(func.count(User.id))) >= settings.max_accounts:
+        raise HTTPException(503, "This server is full and isn't taking new accounts.")
+    if daily_limit is None or daily_limit.limit != settings.max_sign_ups_per_day:
+        daily_limit = Limiter(settings.max_sign_ups_per_day, 24 * 3600, "Too many new accounts today. Try again tomorrow.")
+    daily_limit.take("all")
+
+
+def claimable(session: Session) -> bool:
+    """Whether players from before accounts existed are waiting for their owner (who has the old site password)."""
+    return bool(settings.site_password_hash) and session.scalar(select(Player.id).where(Player.user_id.is_(None)).limit(1)) is not None
 
 
 class SignUp(BaseModel):
@@ -119,6 +136,10 @@ class NewPassword(BaseModel):
     password: Text
 
 
+class NewCode(BaseModel):
+    code: Text
+
+
 class Confirm(BaseModel):
     password: str | None = Field(default=None, max_length=200)
     username: str | None = Field(default=None, max_length=40)
@@ -128,6 +149,7 @@ class Confirm(BaseModel):
 def sign_up(body: SignUp, request: Request, session: Db):
     sign_up_limit.take(_who(request))
     invited = _check_invite(body.invite)
+    _check_open(session)
     try:
         user, code = accounts.create_user(session, body.username, body.password, claim_unowned=invited)
     except AccountError as exc:
@@ -173,8 +195,8 @@ def sign_out(request: Request, session: Db):
 def google_start(body: GoogleStart, request: Request, session: Db):
     if not google.enabled():
         raise HTTPException(404, "Google sign-in isn't set up on this server.")
-    invited = not settings.site_password_hash
-    if body.invite:
+    invited = not settings.invite_only
+    if body.invite and settings.invite_only:
         sign_up_limit.take(_who(request))
         invited = _check_invite(body.invite) or invited
     link = None
@@ -229,9 +251,13 @@ def google_callback(request: Request, session: Db, state: str = "", code: str = 
     if new:
         if not flow["invited"]:
             return back("invite")
+        try:
+            _check_open(session)
+        except HTTPException:
+            return back("full")
         name = accounts.free_username(session, str(claims.get("given_name") or "player"))
         try:
-            user, _ = accounts.create_user(session, name, google_sub=sub, claim_unowned=bool(settings.site_password_hash))
+            user, _ = accounts.create_user(session, name, google_sub=sub)
         except AccountError:
             return back("failed")
     res = back(new=new)
@@ -282,6 +308,23 @@ def renew_recovery_code(body: Confirm, request: Request, session: Db):
     code = accounts.new_recovery_code(user)
     session.commit()
     return JSONResponse({"recovery_code": code}, headers={"cache-control": "no-store"})
+
+
+@router.post("/me/claim", dependencies=[Depends(_on)])
+def claim(body: NewCode, request: Request, session: Db):
+    """Take over the players imported before accounts existed, by knowing the old site password."""
+    user = _me(request, session)
+    sign_in_limit.take(f"claim {_who(request)}", f"claim:{user.id}")
+    if not settings.site_password_hash or not auth.check_password(body.code, settings.site_password_hash):
+        raise HTTPException(403, "That isn't the old site password.")
+    mine = {(p.platform, p.username) for p in session.scalars(select(Player).where(Player.user_id == user.id))}
+    moved = 0
+    for p in session.scalars(select(Player).where(Player.user_id.is_(None))):
+        if (p.platform, p.username) not in mine:  # keep your own copy of a player you have imported again
+            p.user_id = user.id
+            moved += 1
+    session.commit()
+    return {"claimed": moved}
 
 
 @router.post("/me/sign-out-everywhere", dependencies=[Depends(_on)], status_code=204)

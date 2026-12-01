@@ -37,6 +37,7 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "session_secret", "s" * 40)
     for limiter in (account.sign_in_limit, account.sign_up_limit, account.user_limit):
         limiter.tries.clear()
+    monkeypatch.setattr(account, "daily_limit", None)
     app = FastAPI()
     for r in (players, demo, chat, account):
         app.include_router(r.router)
@@ -228,8 +229,58 @@ def test_expired_and_renewed_sessions(site, monkeypatch):
     assert c.get("/players").status_code == 401
 
 
+def test_anyone_can_sign_up_even_with_a_site_password_set(site, monkeypatch):
+    monkeypatch.setattr(settings, "site_password_hash", auth.hash_password(INVITE))
+    sign_up(site(), "ann")
+
+
+def test_old_players_can_be_claimed_with_the_old_site_password(site, monkeypatch):
+    monkeypatch.setattr(settings, "site_password_hash", auth.hash_password(INVITE))
+    with site.factory() as s:
+        for name in ("TestPlayer", "other"):
+            get_or_create_player(s, name)
+    stranger, owner = site(), site()
+    sign_up(stranger, "stranger")
+    assert stranger.get("/players").json() == []
+    assert stranger.post("/me/claim", json={"code": "guess"}).status_code == 403
+    sign_up(owner, "owner")
+    owner.post("/demo")  # their own copy of one of them
+    assert owner.post("/me/claim", json={"code": INVITE}).json() == {"claimed": 1}
+    assert sorted(p["handle"] for p in owner.get("/players").json()) == ["other", "testplayer"]
+    assert owner.get("/players/testplayer").json()["games_stored"] > 0
+    assert site().post("/me/claim", json={"code": INVITE}).status_code == 401
+    for _ in range(8):
+        stranger.post("/me/claim", json={"code": "guess"})
+    assert stranger.post("/me/claim", json={"code": INVITE}).status_code == 429
+
+
+def test_open_server_limits(site, monkeypatch):
+    monkeypatch.setattr(settings, "max_sign_ups_per_day", 2)
+    for name in ("ann", "bob"):
+        sign_up(site(), name)
+    assert site().post("/auth/signup", json={"username": "cat", "password": PW}).status_code == 429
+    monkeypatch.setattr(settings, "max_sign_ups_per_day", 50)
+    monkeypatch.setattr(settings, "max_accounts", 2)
+    assert site().post("/auth/signup", json={"username": "cat", "password": PW}).status_code == 503
+
+
+def test_server_wide_job_and_storage_limits(two, monkeypatch):
+    site, ann, bob, _ = two
+    monkeypatch.setattr(settings, "max_running_jobs", 1)
+    with site.factory() as s:
+        s.scalar(select(Player)).import_status = "running"
+        s.commit()
+    assert bob.post("/players/other/import", json={}).status_code == 429
+    with site.factory() as s:
+        s.scalar(select(Player)).import_status = "done"
+        s.commit()
+    monkeypatch.setattr(settings, "max_total_games", 10)
+    assert bob.post("/players/other/import", json={}).status_code == 503
+
+
 def test_invite_code_and_first_account_gets_the_old_players(site, monkeypatch):
     monkeypatch.setattr(settings, "site_password_hash", auth.hash_password(INVITE))
+    monkeypatch.setattr(settings, "invite_only", True)
     with site.factory() as s:
         p = get_or_create_player(s, "TestPlayer")
         import_games(s, p, load_fixture()[:5])
@@ -418,8 +469,9 @@ def test_google_answer_must_return_to_the_same_browser(site, with_google):
     assert b.get("/auth/google/callback", params={"state": state, "code": "abc"}).headers["location"] == "/?sign_in_error=failed"
 
 
-def test_google_needs_the_invite_for_new_accounts(site, with_google, monkeypatch):
+def test_google_needs_the_invite_for_new_accounts_on_invite_only_servers(site, with_google, monkeypatch):
     monkeypatch.setattr(settings, "site_password_hash", auth.hash_password(INVITE))
+    monkeypatch.setattr(settings, "invite_only", True)
     assert with_google(site()).headers["location"] == "/?sign_in_error=invite"
     assert with_google(site(), start={"invite": "wrong"}).status_code == 403
     assert with_google(site(), start={"invite": INVITE}).headers["location"] == "/account?welcome=1"

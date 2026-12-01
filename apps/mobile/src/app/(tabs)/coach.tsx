@@ -1,16 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { TopBar } from '@/components/TopBar';
-import { Button, Card, ErrorBox, Icon } from '@/components/ui';
+import { Button, Card, ErrorBox, Icon, PageTitle, usePhone } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, type ChatMessage, type SavedMessage } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
 import { loadItem, saveItem } from '@/lib/storage';
-import { colors, font, radius, space } from '@/lib/theme';
+import { colors, font, radius, space, WIDE } from '@/lib/theme';
 
 const SUGGESTIONS = [
   'What should I work on?',
@@ -30,6 +30,8 @@ interface Turn extends ChatMessage {
 
 export default function Coach() {
   const { username } = usePlayer();
+  const { width } = useWindowDimensions();
+  const phone = usePhone();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
   const [chatId, setChatId] = useState<number | null>(null);
@@ -118,23 +120,24 @@ export default function Coach() {
 
   if (!username) return <NeedsPlayer />;
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
+      {width < WIDE && (
+        <View style={styles.pinned}>
+          <TopBar range={false} />
+        </View>
+      )}
       <ScrollView
         ref={scroll}
-        contentContainerStyle={styles.content}
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+        contentContainerStyle={[styles.content, width < WIDE && styles.contentNarrow]}
+        keyboardShouldPersistTaps="handled"
+        // Follow the conversation; before it starts, the page is read from the top.
+        onContentSizeChange={() => turns.length > 0 && scroll.current?.scrollToEnd({ animated: true })}
       >
         <View style={styles.inner}>
-          <TopBar range={false} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(3), marginTop: space(1) }}>
-            <View style={styles.spark}>
-              <Icon name="star" size={18} color={colors.limeInk} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={font.title}>Coach</Text>
-              <Text style={font.small}>Ask anything about {name}'s games. Every number is checked against the statistics, with links to the games.</Text>
-            </View>
-          </View>
+          {width >= WIDE && <TopBar range={false} />}
+          {turns.length > 0 && phone ? null : (
+            <PageTitle title="Ask the" highlight="coach." subtitle={`Anything about ${name}'s games. Every number is checked against the statistics, with links to the games.`} />
+          )}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
             <Button title={`Saved chats${chats.data?.length ? ` (${chats.data.length})` : ''}`} icon="clock" kind="secondary" onPress={() => setShowChats(!showChats)} />
             {turns.length > 0 && <Button title="New chat" icon="plus" kind="secondary" onPress={startNew} disabled={send.isPending} />}
@@ -155,7 +158,7 @@ export default function Coach() {
                     onPress={() => (armed === c.id ? remove.mutate(c.id) : setArmed(c.id))}
                     accessibilityRole="button"
                     accessibilityLabel={armed === c.id ? `Tap again to delete chat: ${c.title}` : `Delete chat: ${c.title}`}
-                    style={{ padding: space(2) }}
+                    style={styles.delete}
                   >
                     {armed === c.id ? <Text style={[font.tiny, { color: colors.bad, fontWeight: '700' }]}>Delete?</Text> : <Icon name="trash-2" size={16} color={colors.muted} />}
                   </Pressable>
@@ -180,15 +183,17 @@ export default function Coach() {
           )}
 
           {turns.length === 0 && (
-            <Card title="Try asking" icon="help-circle">
+            <View style={{ gap: space(2.5) }}>
+              <Text style={[font.h2, { paddingHorizontal: space(1) }]}>Try asking</Text>
               <View style={styles.suggestions}>
                 {SUGGESTIONS.map((s) => (
-                  <Pressable key={s} onPress={() => ask(s)} style={styles.suggestion} accessibilityRole="button">
-                    <Text style={[font.body, { color: colors.limeInk }]}>{s}</Text>
+                  <Pressable key={s} onPress={() => ask(s)} style={({ pressed }) => [styles.suggestion, phone && styles.suggestionPhone, pressed && { opacity: 0.7 }]} accessibilityRole="button">
+                    <Text style={[font.body, { color: colors.ink, flexShrink: 1 }]}>{s}</Text>
+                    <Icon name="arrow-up-right" size={16} color={colors.accent} />
                   </Pressable>
                 ))}
               </View>
-            </Card>
+            </View>
           )}
 
           {turns.map((t, i) => (
@@ -196,9 +201,11 @@ export default function Coach() {
           ))}
           {send.isPending && (
             <View style={styles.turnRow}>
-              <View style={styles.spark}>
-                <Icon name="star" size={16} color={colors.limeInk} />
-              </View>
+              {!phone && (
+                <View style={styles.spark}>
+                  <Icon name="star" size={16} color={colors.limeInk} />
+                </View>
+              )}
               <View style={[styles.bubble, styles.coach]}>
                 <Text style={font.small}>Looking through the games…</Text>
               </View>
@@ -209,12 +216,12 @@ export default function Coach() {
       </ScrollView>
 
       <View style={styles.composer}>
-        <View style={[styles.inner, { flexDirection: 'row', gap: space(2) }]}>
+        <View style={[styles.inner, { flexDirection: 'row', alignItems: 'center', gap: space(2) }]}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
             onSubmitEditing={() => ask(draft)}
-            placeholder={needsConsent ? 'Agree above to start chatting' : 'Ask about openings, strengths, time pressure…'}
+            placeholder={needsConsent ? 'Agree above to start chatting' : phone ? 'Ask about your games…' : 'Ask about openings, strengths, time pressure…'}
             placeholderTextColor={colors.faint}
             editable={!needsConsent}
             style={styles.input}
@@ -228,15 +235,18 @@ export default function Coach() {
 }
 
 function Bubble({ turn }: { turn: Turn }) {
+  const phone = usePhone();
   const user = turn.role === 'user';
   const r = turn.reply;
   const verified = r && r.unverified_numbers.length === 0;
   return (
     <View style={[styles.turnRow, user && { flexDirection: 'row-reverse' }]}>
-      <View style={[styles.spark, user && { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line }]}>
-        <Icon name={user ? 'user' : 'star'} size={16} color={user ? colors.muted : colors.limeInk} />
-      </View>
-      <View style={{ flex: 1, alignItems: user ? 'flex-end' : 'flex-start', gap: space(2) }}>
+      {!phone && (
+        <View style={[styles.spark, user && { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line }]}>
+          <Icon name={user ? 'user' : 'star'} size={16} color={user ? colors.muted : colors.limeInk} />
+        </View>
+      )}
+      <View style={{ flex: 1, minWidth: 0, paddingLeft: phone && user ? space(10) : 0, alignItems: user ? 'flex-end' : 'flex-start', gap: space(2) }}>
         <View style={[styles.bubble, user ? styles.user : styles.coach]}>
           <Text style={[font.body, { lineHeight: 23 }]}>{turn.content}</Text>
           {verified && (
@@ -264,7 +274,7 @@ function Bubble({ turn }: { turn: Turn }) {
                   accessibilityLabel={`Open game: ${c.label}`}
                 >
                   <Icon name="file-text" size={14} color={colors.accent} />
-                  <Text style={[font.tiny, { color: colors.accent, fontWeight: '600' }]} numberOfLines={1}>
+                  <Text style={[font.tiny, { color: colors.accent, fontWeight: '600', flexShrink: 1 }]} numberOfLines={1}>
                     {c.label}
                   </Text>
                   <Icon name="external-link" size={13} color={colors.accent} />
@@ -281,9 +291,26 @@ function Bubble({ turn }: { turn: Turn }) {
 
 const styles = StyleSheet.create({
   content: { padding: space(6), paddingTop: space(4), alignItems: 'center', paddingBottom: space(8) },
+  // Below the desktop width the player switcher and the way back stay in view during a long chat.
+  pinned: { paddingHorizontal: space(4), paddingVertical: space(2) },
+  contentNarrow: { paddingHorizontal: space(4), paddingTop: space(2) },
   inner: { width: '100%', maxWidth: 880, gap: space(4) },
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
-  suggestion: { maxWidth: '100%', backgroundColor: colors.limeSoft, borderRadius: radius.md, paddingHorizontal: space(3.5), paddingVertical: space(2.5) },
+  suggestion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(2),
+    maxWidth: '100%',
+    minHeight: 46,
+    paddingHorizontal: space(3.5),
+    paddingVertical: space(2),
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.card,
+  },
+  suggestionPhone: { width: '100%', justifyContent: 'space-between' },
+  delete: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   turnRow: { flexDirection: 'row', gap: space(3), alignItems: 'flex-start' },
   spark: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
   bubble: { padding: space(4), borderRadius: radius.lg, maxWidth: '100%' },
@@ -292,16 +319,16 @@ const styles = StyleSheet.create({
   verified: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), alignSelf: 'flex-start', marginTop: space(3), backgroundColor: colors.goodSoft, borderRadius: radius.sm, paddingHorizontal: space(2.5), paddingVertical: space(1.5) },
   chatRow: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(2), borderBottomWidth: 1, borderBottomColor: colors.line },
   citations: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
-  citation: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, borderRadius: radius.sm, paddingHorizontal: space(3), paddingVertical: space(2), maxWidth: 300 },
-  composer: { borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.card, padding: space(3), alignItems: 'center' },
+  citation: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, borderRadius: radius.sm, paddingHorizontal: space(3), paddingVertical: space(2), minHeight: 40, maxWidth: '100%' },
+  composer: { borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.card, paddingHorizontal: space(4), paddingVertical: space(2.5), alignItems: 'center' },
   input: {
     flex: 1,
     minWidth: 0,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
-    paddingHorizontal: space(3),
-    paddingVertical: space(2.5),
+    paddingHorizontal: space(3.5),
+    minHeight: 46,
     fontSize: 16,
     color: colors.ink,
     backgroundColor: colors.bg,

@@ -1,11 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
-import { router } from 'expo-router';
+import { usePathname } from 'expo-router';
 import type { ComponentProps, ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import type { Confidence, ResultStats } from '@/lib/api';
 import { explainResult, hovered } from '@/lib/format';
-import { colors, font, radius, shadow, space, WIDE } from '@/lib/theme';
+import { goBack, isNested } from '@/lib/nav';
+import { colors, font, PHONE, radius, shadow, space, WIDE } from '@/lib/theme';
 
 import { TopBar } from './TopBar';
 
@@ -13,6 +14,27 @@ export type IconName = ComponentProps<typeof Feather>['name'];
 
 export function Icon({ name, size = 18, color = colors.ink }: { name: IconName; size?: number; color?: string }) {
   return <Feather name={name} size={size} color={color} />;
+}
+
+/** True when the page should use its phone layout. */
+export function usePhone(): boolean {
+  return useWindowDimensions().width < PHONE;
+}
+
+/** The big title of a page. `highlight` is the part shown on a lime marker. */
+export function PageTitle({ title, highlight, subtitle }: { title: string; highlight?: string; subtitle?: string }) {
+  const phone = usePhone();
+  const { width } = useWindowDimensions();
+  return (
+    <View style={{ gap: space(phone ? 1.5 : 1) }}>
+      <Text style={[font.display, width < WIDE && styles.titleNarrow, phone && styles.titlePhone]} accessibilityRole="header">
+        {title}
+        {highlight ? ' ' : ''}
+        {highlight && <Text style={styles.highlight}>{highlight}</Text>}
+      </Text>
+      {subtitle && <Text style={[font.body, { color: colors.muted }]}>{subtitle}</Text>}
+    </View>
+  );
 }
 
 /**
@@ -42,36 +64,32 @@ export function Screen({
 }) {
   const { width } = useWindowDimensions();
   const narrow = width < WIDE;
+  const path = usePathname();
+  // Below the desktop width the top bar already has a back arrow on these pages.
+  const backRow = back && !(topBar && narrow && isNested(path));
   const inner = (
     <View style={[styles.inner, { maxWidth: wide ? 1240 : 820 }]}>
       {topBar && <TopBar range={range} />}
-      {(title || back) && (
+      {(title || backRow) && (
         <View style={{ gap: space(1), marginTop: space(1) }}>
-          {back && (
-            <Pressable onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))} accessibilityRole="link" style={styles.back}>
+          {backRow && (
+            <Pressable onPress={() => goBack(path)} accessibilityRole="link" style={styles.back}>
               <Icon name="arrow-left" size={16} color={colors.muted} />
               <Text style={font.small}>Back</Text>
             </Pressable>
           )}
-          {title && (
-            <Text style={[font.display, narrow && { fontSize: 30, lineHeight: 36 }]} accessibilityRole="header">
-              {title}
-              {highlight ? ' ' : ''}
-              {highlight && <Text style={styles.highlight}>{highlight}</Text>}
-            </Text>
-          )}
-          {subtitle && <Text style={[font.body, { color: colors.muted }]}>{subtitle}</Text>}
+          {title && <PageTitle title={title} highlight={highlight} subtitle={subtitle} />}
         </View>
       )}
       {children}
     </View>
   );
   return scroll ? (
-    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, narrow && { padding: space(3) }]}>
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, narrow && styles.contentNarrow]} keyboardShouldPersistTaps="handled">
       {inner}
     </ScrollView>
   ) : (
-    <View style={[styles.screen, styles.content]}>{inner}</View>
+    <View style={[styles.screen, styles.content, narrow && styles.contentNarrow]}>{inner}</View>
   );
 }
 
@@ -90,15 +108,16 @@ export function Card({
   right?: ReactNode;
   icon?: IconName;
 }) {
+  const phone = usePhone();
   return (
-    <View style={[styles.card, style]}>
+    <View style={[styles.card, phone && styles.cardPhone, style]}>
       {(title || right) && (
-        <View style={styles.cardHead}>
+        <View style={[styles.cardHead, phone && { marginBottom: space(3) }]}>
           <View style={{ flex: 1, minWidth: 200, gap: 2 }}>
             {title && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
                 {icon && <Icon name={icon} size={18} color={colors.accent} />}
-                <Text style={font.h2}>{title}</Text>
+                <Text style={[font.h2, { flexShrink: 1 }]}>{title}</Text>
               </View>
             )}
             {subtitle && <Text style={font.small}>{subtitle}</Text>}
@@ -134,6 +153,7 @@ export function Button({
       accessibilityRole="button"
       onPress={onPress}
       disabled={disabled}
+      hitSlop={kind === 'link' ? 8 : undefined}
       style={(st) => [
         styles.button,
         styles[`button_${kind}`],
@@ -167,6 +187,7 @@ export function Segmented<T extends string>({
             key={o.value}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
+            aria-selected={active}
             onPress={() => onChange(o.value)}
             style={[styles.segment, active && styles.segmentActive]}
           >
@@ -184,6 +205,7 @@ export function Chip({ label, active, onPress }: { label: string; active: boolea
       onPress={onPress}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: active }}
+      aria-checked={active}
       style={[styles.chip, active && styles.chipActive]}
     >
       {active && <Icon name="check" size={13} color={colors.limeInk} />}
@@ -333,7 +355,7 @@ export function Empty({ title, body, icon = 'inbox' }: { title: string; body?: s
       <View style={styles.emptyIcon}>
         <Icon name={icon} size={22} color={colors.accent} />
       </View>
-      <Text style={[font.h2, { marginTop: space(3) }]}>{title}</Text>
+      <Text style={[font.h2, { marginTop: space(3), textAlign: 'center' }]}>{title}</Text>
       {body && <Text style={[font.small, { marginTop: space(2), textAlign: 'center', maxWidth: 380 }]}>{body}</Text>}
     </View>
   );
@@ -352,6 +374,9 @@ export function Note({ children, icon = 'info' }: { children: ReactNode; icon?: 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space(6), paddingTop: space(4), alignItems: 'center' },
+  contentNarrow: { paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(8) },
+  titleNarrow: { fontSize: 32, lineHeight: 38 },
+  titlePhone: { fontSize: 28, lineHeight: 34, letterSpacing: -0.7 },
   inner: { width: '100%', gap: space(4) },
   back: { flexDirection: 'row', alignItems: 'center', gap: space(1), alignSelf: 'flex-start', paddingVertical: space(1) },
   highlight: { backgroundColor: colors.lime, color: colors.ink, borderRadius: radius.sm, paddingHorizontal: 6 },
@@ -363,6 +388,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     ...shadow,
   },
+  cardPhone: { padding: space(4) },
   cardHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: space(3), marginBottom: space(4) },
   button: {
     flexDirection: 'row',
@@ -373,12 +399,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'flex-start',
+    minHeight: 44,
+    maxWidth: '100%',
   },
   button_primary: { backgroundColor: colors.lime },
   button_dark: { backgroundColor: colors.accent },
-  button_secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
-  button_link: { paddingHorizontal: 0, paddingVertical: space(1) },
-  buttonText: { fontSize: 15, fontWeight: '700' },
+  button_secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.lineStrong },
+  button_link: { paddingHorizontal: 0, paddingVertical: space(1), minHeight: 0 },
+  buttonText: { fontSize: 15, lineHeight: 20, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   segmented: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -386,23 +414,24 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: 3,
     alignSelf: 'flex-start',
+    maxWidth: '100%',
     borderWidth: 1,
     borderColor: colors.line,
   },
-  segment: { paddingHorizontal: space(3.5), paddingVertical: space(1.5), borderRadius: radius.sm },
+  segment: { paddingHorizontal: space(3.5), minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
   segmentActive: { backgroundColor: colors.lime },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: space(3),
-    paddingVertical: space(1.5),
+    paddingHorizontal: space(3.5),
+    minHeight: 40,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.card,
   },
-  chipActive: { borderColor: colors.lime, backgroundColor: colors.limeSoft },
+  chipActive: { borderColor: '#B9D63F', backgroundColor: colors.limeSoft },
   tag: { paddingHorizontal: space(2), paddingVertical: 3, borderRadius: radius.pill, alignSelf: 'flex-start' },
   pill: { paddingHorizontal: space(2.5), paddingVertical: space(1), borderRadius: radius.sm },
   center: { alignItems: 'center', justifyContent: 'center', padding: space(6) },

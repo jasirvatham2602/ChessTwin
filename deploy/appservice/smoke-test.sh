@@ -16,7 +16,7 @@ printf '%s\n' "$invite" | docker run --rm -i "$image" python -m app.auth > "$env
 
 docker run --rm --env-file "$env_file" "$image" >/dev/null 2>&1 && fail "started without permanent storage"
 docker volume create $vol >/dev/null
-docker run --rm -v $vol:/home "$image" >/dev/null 2>&1 && fail "started without an invite code"
+docker run --rm -v $vol:/home "$image" >/dev/null 2>&1 && fail "started without a session secret"
 
 run() { docker run -d --name smoke --memory 1700m -p 8000:8000 -v $vol:/home --env-file "$env_file" "$image" >/dev/null; wait_up; }
 run
@@ -24,7 +24,6 @@ run
 [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/players/x)" = 401 ] || fail "open without signing in"
 jar=$(mktemp); jar2=$(mktemp)
 sign_up() { curl -s -o /dev/null -w '%{http_code}' -c "$1" -H 'content-type: application/json' -d "{\"username\":\"$2\",\"password\":\"$pw\",\"invite\":\"$3\"}" localhost:8000/auth/signup; }
-[ "$(sign_up "$jar" smoke wrong)" = 403 ] || fail "signed up without the invite code"
 [ "$(sign_up "$jar" smoke "$invite")" = 200 ] || fail "sign-up"
 [ "$(sign_up "$jar2" other "$invite")" = 200 ] || fail "second sign-up"
 curl -fs localhost:8000/ | grep -q 'id="root"' || fail "web app"

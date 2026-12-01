@@ -5,10 +5,11 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { Board } from '@/components/Board';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
+import { ListGroup, PositionBars, SignalLine } from '@/components/phone';
 import { PositionProfile, profileRows, SignalRow } from '@/components/Signals';
-import { Card, Empty, ErrorBox, Icon, Loading, Screen } from '@/components/ui';
+import { Card, Empty, ErrorBox, Icon, Loading, Screen, usePhone } from '@/components/ui';
 import { api, type BreakdownRow, type Insight, type InsightKind } from '@/lib/api';
-import { topSignals } from '@/lib/insights';
+import { topSignals, type Signal } from '@/lib/insights';
 import { usePlayer } from '@/lib/player';
 import { colors, font, radius, space, WIDE } from '@/lib/theme';
 
@@ -34,18 +35,23 @@ export default function ProfileScreen() {
   const validation = useQuery({ queryKey: ['validation', username], queryFn: () => api.validation(username!), enabled: !!username });
   const { width } = useWindowDimensions();
   const narrow = width < WIDE + 200;
+  const phone = usePhone();
 
   if (!username) return <NeedsPlayer />;
-  if (q.isLoading) return <Loading label="Analyzing positions…" />;
+  if (q.isLoading) return (
+    <Screen title="Your" highlight="profile.">
+      <Loading label="Analyzing positions…" />
+    </Screen>
+  );
   if (q.error) return (
-    <Screen>
+    <Screen title="Your" highlight="profile.">
       <ErrorBox error={q.error} onRetry={() => q.refetch()} />
     </Screen>
   );
   const p = q.data!;
   if (!p.analyzed_moves) {
     return (
-      <Screen>
+      <Screen title="Your" highlight="profile.">
         <Empty
           title="No analyzed moves yet"
           body="Move-quality findings need games with Lichess computer analysis. Request analysis on Lichess, then refresh the import."
@@ -64,7 +70,7 @@ export default function ProfileScreen() {
     <Screen
       title="Your"
       highlight="profile."
-      subtitle={`Where you play better and worse, from ${p.analyzed_moves.toLocaleString()} analyzed moves. Compared with players at your rating when the model is on, and with your own average otherwise.`}
+      subtitle={`Where you play better and worse, from ${p.analyzed_moves.toLocaleString()} analyzed moves.${phone ? '' : ' Compared with players at your rating when the model is on, and with your own average otherwise.'}`}
     >
       {p.peer_baseline && (
         <View style={styles.summary}>
@@ -75,17 +81,34 @@ export default function ProfileScreen() {
           </Text>
         </View>
       )}
-      <View style={[styles.row, narrow && { flexDirection: 'column' }]}>
-        <Card style={{ flex: 1.3 }} title="Weak spots" icon="alert-triangle" subtitle="Where you lose the most, with the evidence. Tap one to open an example.">
-          {weak.length === 0 ? <Text style={font.small}>No clear weak spots yet.</Text> : <View style={{ gap: space(2.5) }}>{weak.map((s) => <SignalRow key={s.key} s={s} />)}</View>}
-        </Card>
-        <Card style={{ flex: 1 }} title={`Position profile (${rows.length} types)`} icon="hexagon" subtitle={peers ? 'You vs. players at your rating. Right of the line: fewer mistakes than them.' : 'You vs. your own average. Right of the line: better than usual.'}>
-          <PositionProfile rows={rows} max={12} />
-        </Card>
-      </View>
-      <Card title="Strengths" icon="award" subtitle="Where you do better than expected.">
-        {strong.length === 0 ? <Text style={font.small}>No clear strengths yet.</Text> : <View style={{ gap: space(2.5) }}>{strong.map((s) => <SignalRow key={s.key} s={s} />)}</View>}
-      </Card>
+      {phone ? (
+        <>
+          <SignalGroup title="Weak spots" signals={weak} empty="No clear weak spots yet." />
+          <SignalGroup title="Strengths" signals={strong} empty="No clear strengths yet." />
+          {rows.length > 0 && (
+            <Card
+              title={`Position profile (${rows.length} types)`}
+              subtitle={peers ? 'You vs. players at your rating. Right of the line: fewer mistakes than them.' : 'You vs. your own average. Right of the line: better than usual.'}
+            >
+              <PositionBars rows={rows} />
+            </Card>
+          )}
+        </>
+      ) : (
+        <>
+          <View style={[styles.row, narrow && { flexDirection: 'column', alignItems: 'stretch' }]}>
+            <Card style={narrow ? undefined : { flex: 1.3 }} title="Weak spots" icon="alert-triangle" subtitle="Where you lose the most, with the evidence. Tap one to open an example.">
+              {weak.length === 0 ? <Text style={font.small}>No clear weak spots yet.</Text> : <View style={{ gap: space(2.5) }}>{weak.map((s) => <SignalRow key={s.key} s={s} />)}</View>}
+            </Card>
+            <Card style={narrow ? undefined : { flex: 1 }} title={`Position profile (${rows.length} types)`} icon="hexagon" subtitle={peers ? 'You vs. players at your rating. Right of the line: fewer mistakes than them.' : 'You vs. your own average. Right of the line: better than usual.'}>
+              <PositionProfile rows={rows} max={12} />
+            </Card>
+          </View>
+          <Card title="Strengths" icon="award" subtitle="Where you do better than expected.">
+            {strong.length === 0 ? <Text style={font.small}>No clear strengths yet.</Text> : <View style={{ gap: space(2.5) }}>{strong.map((s) => <SignalRow key={s.key} s={s} />)}</View>}
+          </Card>
+        </>
+      )}
 
       <ValidationCard username={username} />
 
@@ -98,7 +121,7 @@ export default function ProfileScreen() {
       </View>
 
       <Card>
-        <Pressable onPress={() => setShowAll(!showAll)} accessibilityRole="button">
+        <Pressable onPress={() => setShowAll(!showAll)} accessibilityRole="button" aria-expanded={showAll} hitSlop={10}>
           <Text style={[font.h2, { color: colors.accent }]}>
             {showAll ? 'Hide' : 'Show'} the {rest.length} findings without a clear verdict
           </Text>
@@ -115,10 +138,25 @@ export default function ProfileScreen() {
   );
 }
 
+/** Phones: findings as one list, three at first. */
+function SignalGroup({ title, signals, empty }: { title: string; signals: Signal[]; empty: string }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? signals : signals.slice(0, 3);
+  return (
+    <ListGroup title={title} action={signals.length > 3 ? { label: all ? 'Show fewer' : `Show all ${signals.length}`, onPress: () => setAll(!all) } : undefined}>
+      {signals.length === 0 && <Text style={[font.small, { padding: space(4) }]}>{empty}</Text>}
+      {shown.map((s, i) => (
+        <SignalLine key={s.key} s={s} first={i === 0} full />
+      ))}
+    </ListGroup>
+  );
+}
+
 /** Do findings from older games hold up in the newest games, which the analysis never saw? */
 function ValidationCard({ username }: { username: string }) {
   const q = useQuery({ queryKey: ['validation', username], queryFn: () => api.validation(username) });
   const v = q.data;
+  const phone = usePhone();
   if (!v || v.status === 'no_findings') return null;
   return (
     <Card>
@@ -134,17 +172,17 @@ function ValidationCard({ username }: { username: string }) {
         </Text>
       )}
       {v.findings.map((f) => (
-        <View key={f.key} style={styles.valRow}>
-          <Text style={[font.small, { flex: 1 }]}>
+        <View key={f.key} style={[styles.valRow, phone && styles.valRowPhone]}>
+          <Text style={[font.small, phone ? { width: '100%', color: colors.ink } : { flex: 1 }]}>
             {f.label} <Text style={font.tiny}>({f.kind})</Text>
           </Text>
-          <Text style={[font.small, { width: 160, textAlign: 'right', fontVariant: ['tabular-nums'] }]}>
+          <Text style={[font.small, { fontVariant: ['tabular-nums'] }, phone ? { flex: 1 } : { width: 160, textAlign: 'right' }]}>
             older {f.train_diff > 0 ? '+' : ''}{f.train_diff.toFixed(1)} · newer {f.test_diff == null ? '—' : `${f.test_diff > 0 ? '+' : ''}${f.test_diff.toFixed(1)}`}
           </Text>
           <Text
             style={[
               font.small,
-              { width: 110, textAlign: 'right', fontWeight: '600', color: f.holds_up == null ? colors.faint : f.holds_up ? colors.good : colors.bad },
+              { width: phone ? undefined : 110, textAlign: 'right', fontWeight: '600', color: f.holds_up == null ? colors.faint : f.holds_up ? colors.good : colors.bad },
             ]}
           >
             {f.holds_up == null ? 'too few moves' : f.holds_up ? 'holds up' : "doesn't hold"}
@@ -185,7 +223,7 @@ function InsightCard({ insight: i }: { insight: Insight }) {
       )}
       {evidence.length > 0 && (
         <>
-          <Text style={[font.tiny, { marginTop: space(3), textTransform: 'uppercase', letterSpacing: 0.6 }]}>
+          <Text style={[font.tiny, { marginTop: space(3), fontWeight: '600' }]}>
             {i.kind === 'weakness' ? 'Costliest moves here' : 'Examples'}
           </Text>
           <View style={styles.evidence}>
@@ -214,7 +252,7 @@ function InsightCard({ insight: i }: { insight: Insight }) {
 /** Average loss per move in each group, drawn against the player's overall average. */
 function Breakdown({ title, rows, baseline }: { title: string; rows: BreakdownRow[]; baseline: number }) {
   const max = Math.max(baseline * 2, ...rows.map((r) => r.mean_loss)) || 1;
-  const W = 150;
+  const W = usePhone() ? 96 : 150;
   return (
     <Card style={styles.breakdown}>
       <Text style={font.h2}>{title}</Text>
@@ -224,8 +262,8 @@ function Breakdown({ title, rows, baseline }: { title: string; rows: BreakdownRo
         const tint = r.kind === 'weakness' ? colors.bad : r.kind === 'strength' ? colors.good : colors.neutral;
         return (
           <View key={r.value} style={styles.bRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={font.small} numberOfLines={1}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={font.small} numberOfLines={2}>
                 {r.label}
               </Text>
               <Text style={[font.tiny, { color: r.kind === 'insufficient' ? colors.faint : colors.muted }]}>
@@ -256,5 +294,6 @@ const styles = StyleSheet.create({
   evidence: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3), marginTop: space(2) },
   bRow: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(1.5) },
   valRow: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingTop: space(2) },
+  valRowPhone: { flexWrap: 'wrap', gap: space(1), paddingTop: space(3), marginTop: space(2), borderTopWidth: 1, borderTopColor: colors.line },
   restRow: { flexDirection: 'row', gap: space(2), alignItems: 'flex-start', paddingTop: space(3) },
 });

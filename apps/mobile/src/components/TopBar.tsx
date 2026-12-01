@@ -1,20 +1,21 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View, type HostInstance } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type HostInstance } from 'react-native';
 
 import { useAccount } from '@/lib/account';
 import { api, PLATFORM_LABEL, platformOf, type Player } from '@/lib/api';
 import { hovered } from '@/lib/format';
+import { goBack, isNested } from '@/lib/nav';
 import { usePlayer } from '@/lib/player';
-import { colors, font, radius, shadow, space } from '@/lib/theme';
+import { colors, font, PHONE, radius, shadow, space, WIDE } from '@/lib/theme';
 
-export const RANGES: { label: string; days: number | undefined }[] = [
-  { label: 'All time', days: undefined },
-  { label: 'Last 12 months', days: 365 },
-  { label: 'Last 3 months', days: 91 },
-  { label: 'Last 30 days', days: 30 },
+export const RANGES: { label: string; short: string; days: number | undefined }[] = [
+  { label: 'All time', short: 'All time', days: undefined },
+  { label: 'Last 12 months', short: '12 months', days: 365 },
+  { label: 'Last 3 months', short: '3 months', days: 91 },
+  { label: 'Last 30 days', short: '30 days', days: 30 },
 ];
 
 export function rangeLabel(days: number | undefined) {
@@ -24,20 +25,51 @@ export function rangeLabel(days: number | undefined) {
 /** The player switcher (left) and, on pages where it applies, the time range (right). */
 export function TopBar({ range }: { range: boolean }) {
   const { username, days, setDays } = usePlayer();
+  const { width } = useWindowDimensions();
+  const phone = width < PHONE;
+  const path = usePathname();
   const player = useQuery({ queryKey: ['player', username], queryFn: () => api.player(username!), enabled: !!username, retry: false });
   const name = player.data?.display_name ?? username?.replace(/^(chesscom|pgn):/, '');
+  const platform = username ? PLATFORM_LABEL[platformOf(username)] : '';
   return (
-    <View style={styles.bar}>
+    <View style={[styles.bar, phone && styles.phoneBar]}>
+      {width < WIDE && isNested(path) && (
+        <Pressable onPress={() => goBack(path)} accessibilityRole="link" accessibilityLabel="Back" style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}>
+          <Feather name="arrow-left" size={20} color={colors.ink} />
+        </Pressable>
+      )}
       <Dropdown
         align="left"
+        panelWidth={320}
+        label={username ? `Player: ${name}, ${platform}. Open the player menu` : 'Choose a player'}
+        grow
         trigger={
-          <View style={styles.pill}>
-            <Feather name={username ? 'user' : 'user-plus'} size={16} color={colors.ink} />
-            <Text style={[font.body, { fontWeight: '600' }]} numberOfLines={1}>
-              {username ? `${PLATFORM_LABEL[platformOf(username)]} · ${name}` : 'Choose a player'}
-            </Text>
-            <Feather name="chevron-down" size={16} color={colors.muted} />
-          </View>
+          phone ? (
+            <View style={styles.phonePlayer}>
+              <View style={styles.avatar}>
+                {name ? <Text style={styles.avatarText}>{name[0]?.toUpperCase()}</Text> : <Feather name="user-plus" size={16} color={colors.accent} />}
+              </View>
+              <View style={{ flexShrink: 1, minWidth: 0 }}>
+                <Text style={styles.playerName} numberOfLines={1}>
+                  {username ? name : 'Choose a player'}
+                </Text>
+                {!!platform && (
+                  <Text style={styles.platform} numberOfLines={1}>
+                    {platform}
+                  </Text>
+                )}
+              </View>
+              <Feather name="chevron-down" size={16} color={colors.muted} />
+            </View>
+          ) : (
+            <View style={styles.pill}>
+              <Feather name={username ? 'user' : 'user-plus'} size={16} color={colors.ink} />
+              <Text style={[font.body, { fontWeight: '600', flexShrink: 1 }]} numberOfLines={1}>
+                {username ? `${platform} · ${name}` : 'Choose a player'}
+              </Text>
+              <Feather name="chevron-down" size={16} color={colors.muted} />
+            </View>
+          )
         }
       >
         {(close) => <PlayerMenu player={player.data} close={close} />}
@@ -45,10 +77,14 @@ export function TopBar({ range }: { range: boolean }) {
       {range && (
         <Dropdown
           align="right"
+          panelWidth={300}
+          label={`Time range: ${rangeLabel(days)}`}
           trigger={
-            <View style={styles.pill}>
-              <Feather name="calendar" size={16} color={colors.ink} />
-              <Text style={[font.body, { fontWeight: '600' }]}>{rangeLabel(days)}</Text>
+            <View style={[styles.pill, phone && styles.phoneRange]}>
+              {!phone && <Feather name="calendar" size={16} color={colors.ink} />}
+              <Text style={[phone ? font.small : font.body, { fontWeight: '600', color: colors.ink }]}>
+                {phone ? (RANGES.find((r) => r.days === days)?.short ?? rangeLabel(days)) : rangeLabel(days)}
+              </Text>
               <Feather name="chevron-down" size={16} color={colors.muted} />
             </View>
           }
@@ -106,7 +142,7 @@ function PlayerMenu({ player, close }: { player: Player | undefined; close: () =
     },
   });
   return (
-    <View style={{ paddingVertical: space(1), width: 320 }}>
+    <View style={{ paddingVertical: space(1) }}>
       {player && (
         <View style={{ paddingHorizontal: space(4), paddingVertical: space(3), gap: 2 }}>
           <Text style={[font.body, { fontWeight: '700' }]}>{player.display_name}</Text>
@@ -201,33 +237,53 @@ export function MenuItem({
       ]}
     >
       <View style={{ width: 18 }}>{icon && <Feather name={icon} size={16} color={danger ? colors.bad : colors.ink} />}</View>
-      <Text style={[font.body, danger && { color: colors.bad }]}>{label}</Text>
+      <Text style={[font.body, { flexShrink: 1 }, danger && { color: colors.bad }]}>{label}</Text>
     </Pressable>
   );
 }
 
-/** A trigger that opens a small floating panel under itself. */
-function Dropdown({ trigger, children, align }: { trigger: ReactNode; children: (close: () => void) => ReactNode; align: 'left' | 'right' }) {
+/** A trigger that opens a small floating panel under itself, kept inside the window. */
+function Dropdown({
+  trigger,
+  children,
+  align,
+  panelWidth,
+  label,
+  grow,
+}: {
+  trigger: ReactNode;
+  children: (close: () => void) => ReactNode;
+  align: 'left' | 'right';
+  panelWidth: number;
+  label: string;
+  /** Takes the free room in the bar (so a long name is shortened, not the rest of the bar). */
+  grow?: boolean;
+}) {
   const ref = useRef<HostInstance>(null);
+  const win = useWindowDimensions();
   const [pos, setPos] = useState<{ x: number; y: number; w: number } | null>(null);
   const open = () => ref.current?.measureInWindow((x, y, w, h) => setPos({ x, y: y + h + 6, w }));
   const close = () => setPos(null);
+  const width = Math.min(panelWidth, win.width - 16);
+  const wanted = pos ? (align === 'left' ? pos.x : pos.x + pos.w - width) : 0;
   return (
     <>
-      <Pressable ref={ref} onPress={open} accessibilityRole="button" accessibilityState={{ expanded: !!pos }}>
+      <Pressable
+        ref={ref}
+        onPress={open}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded: !!pos }}
+        aria-expanded={!!pos}
+        style={({ pressed }) => [grow && { flexShrink: 1, minWidth: 0, marginRight: 'auto' }, pressed && { opacity: 0.7 }]}
+      >
         {trigger}
       </Pressable>
       <Modal visible={!!pos} transparent animationType="fade" onRequestClose={close}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close menu" />
         {pos && (
-          <View
-            style={[
-              styles.panel,
-              { top: pos.y },
-              align === 'left' ? { left: Math.max(8, pos.x) } : { left: Math.max(8, pos.x + pos.w - 300), width: 300 },
-            ]}
-          >
-            {children(close)}
+          <View style={[styles.panel, { top: pos.y, width, left: Math.max(8, Math.min(wanted, win.width - width - 8)), maxHeight: Math.max(200, win.height - pos.y - 16) }]}>
+            <ScrollView>{children(close)}</ScrollView>
           </View>
         )}
       </Modal>
@@ -238,7 +294,6 @@ function Dropdown({ trigger, children, align }: { trigger: ReactNode; children: 
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: space(2),
@@ -258,14 +313,23 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     maxWidth: 360,
   },
+  // Phones: no frame around the player and no rule under the bar, so the page itself comes first.
+  phoneBar: { paddingBottom: 0, borderBottomWidth: 0, minHeight: 44 },
+  phonePlayer: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), minHeight: 44 },
+  phoneRange: { paddingVertical: 0, paddingHorizontal: space(3), minHeight: 44, borderRadius: radius.pill, gap: space(1.5) },
+  avatar: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 15, fontWeight: '800', color: colors.accent },
+  playerName: { fontSize: 15, lineHeight: 19, fontWeight: '700', color: colors.ink },
+  platform: { fontSize: 12, lineHeight: 15, color: colors.muted },
+  back: { width: 44, height: 44, marginLeft: -space(2.5), marginRight: -space(1), alignItems: 'center', justifyContent: 'center' },
   panel: {
     position: 'absolute',
     backgroundColor: colors.card,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.line,
-    maxWidth: '94%',
+    overflow: 'hidden',
     ...shadow,
   },
-  item: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(4), paddingVertical: space(2.5) },
+  item: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(4), paddingVertical: space(2.5), minHeight: 44 },
 });

@@ -5,7 +5,7 @@ import { StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-na
 
 import { Board } from '@/components/Board';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
-import { Button, Card, ConfidenceBadge, ErrorBox, Loading, Screen, Segmented, fmtDelta } from '@/components/ui';
+import { Button, Card, ConfidenceBadge, ErrorBox, Loading, Screen, Segmented, fmtDelta, usePhone } from '@/components/ui';
 import { api, ApiError, handleFor, type Color, type Platform, type PrepColor } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
 import { colors, font, radius, space } from '@/lib/theme';
@@ -133,8 +133,8 @@ function LineCard({ view, opponent }: { view: PrepColor; opponent: string }) {
         Your most common moves, and {opponent}'s most common replies, until one of you runs out of games.
       </Text>
       <View style={[styles.lineWrap, width >= 900 && { flexDirection: 'row' }]}>
-        <Board fen={line.final_fen} size={Math.min(320, width - 64)} orientation={view.my_color} lastMove={line.steps.at(-1)?.uci} />
-        <View style={{ flex: 1, gap: space(1.5), minWidth: 260 }}>
+        <Board fen={line.final_fen} size={Math.min(320, width - 66)} orientation={view.my_color} lastMove={line.steps.at(-1)?.uci} />
+        <View style={[{ gap: space(1.5) }, width >= 900 && { flex: 1, minWidth: 260 }]}>
           <Text style={font.mono}>{line.moves || '(no shared moves yet)'}</Text>
           {line.steps.map((s) => (
             <View key={s.ply} style={styles.step}>
@@ -157,6 +157,7 @@ function LineCard({ view, opponent }: { view: PrepColor; opponent: string }) {
 }
 
 function OpeningsCard({ view, opponent }: { view: PrepColor; opponent: string }) {
+  const phone = usePhone();
   if (!view.their_openings.length) {
     return (
       <Card>
@@ -173,13 +174,13 @@ function OpeningsCard({ view, opponent }: { view: PrepColor; opponent: string })
       </Text>
       {view.their_openings.map((o) => (
         <View key={o.name} style={styles.openRow}>
-          <View style={{ flex: 1, minWidth: 180 }}>
+          <View style={phone ? { width: '100%' } : { flex: 1, minWidth: 180 }}>
             <Text style={[font.body, { fontWeight: '600' }]}>{o.name}</Text>
             <Text style={font.tiny}>
               {o.their_share_pct}% of their games · they score {fmtDelta(o.their_stats.delta_pct)} vs expectation
             </Text>
           </View>
-          <View style={{ width: 200, alignItems: 'flex-end', gap: 2 }}>
+          <View style={phone ? styles.youPhone : { width: 200, alignItems: 'flex-end', gap: 2 }}>
             {o.your_stats ? (
               <>
                 <Text style={font.small}>
@@ -188,7 +189,7 @@ function OpeningsCard({ view, opponent }: { view: PrepColor; opponent: string })
                 <ConfidenceBadge confidence={o.your_stats.confidence} />
               </>
             ) : (
-              <Text style={[font.small, { color: colors.mistake }]}>You haven't faced this yet</Text>
+              <Text style={[font.small, { color: colors.warn, fontWeight: '600' }]}>You haven't faced this yet</Text>
             )}
           </View>
         </View>
@@ -207,11 +208,12 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     borderRadius: radius.md,
     paddingHorizontal: space(3),
-    paddingVertical: space(2.5),
+    paddingVertical: space(3),
     fontSize: 16,
     color: colors.ink,
     backgroundColor: colors.bg,
   },
+  youPhone: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space(2) },
   lineWrap: { gap: space(4), marginTop: space(3) },
   step: { flexDirection: 'row', gap: space(2) },
   openRow: {
@@ -283,7 +285,7 @@ function ForecastCard({ username, opponent, name, color }: { username: string; o
                 <Text style={{ fontSize: 22, fontWeight: '800', color: colors.accent }}>{Math.round(l.pct)}%</Text>
                 <Text style={font.tiny}>of games</Text>
               </View>
-              <View style={{ flex: 1, gap: 3, minWidth: 200 }}>
+              <View style={{ flex: 1, gap: 3, minWidth: 160 }}>
                 <Text style={[font.body, { fontWeight: '700' }]}>{l.opening}</Text>
                 <Text style={font.mono}>{l.line}</Text>
                 <Text style={font.tiny}>

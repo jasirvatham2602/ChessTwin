@@ -254,3 +254,44 @@ class ConversationMessage(Base):
     content: Mapped[str] = mapped_column(Text)
     reply: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # mode, citations, checks (assistant only)
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class TwinGame(Base):
+    """A game the player played here against a twin. Kept apart from their real games: never part of
+    statistics, insights or twin training."""
+
+    __tablename__ = "twin_games"
+    __table_args__ = (
+        UniqueConstraint("player_id", "client_id", name="uq_twin_games_client"),
+        # Ids are never reused, so an analysis of a deleted game can't be written into a newer one.
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
+    client_id: Mapped[str] = mapped_column(String(64))  # chosen by the app, so saving again is harmless
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+    color: Mapped[str] = mapped_column(String(5))  # white|black
+    opp_handle: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    opp_name: Mapped[str] = mapped_column(String(80))
+    opp_kind: Mapped[str] = mapped_column(String(8))  # twin|rating
+    opp_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mode: Mapped[str] = mapped_column(String(8))  # like|best
+    time_control: Mapped[str | None] = mapped_column(String(8), nullable=True)  # "3+2": minutes+seconds
+    speed: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    start_fen: Mapped[str | None] = mapped_column(String(100), nullable=True)  # None = the normal start
+    result: Mapped[str] = mapped_column(String(4))  # win|draw|loss
+    termination: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(16))  # play|second_chance
+    source_game_id: Mapped[int | None] = mapped_column(ForeignKey("games.id", ondelete="SET NULL"), nullable=True, index=True)
+    plies: Mapped[int] = mapped_column(Integer)
+    moves: Mapped[list] = mapped_column(JSON)  # [[san, uci, mover's clock in ms or null], ...]
+
+    analysis_status: Mapped[str] = mapped_column(String(16), default="none")  # none|running|done|error
+    analysis_done: Mapped[int] = mapped_column(Integer, default=0)
+    analysis_total: Mapped[int] = mapped_column(Integer, default=0)
+    analysis_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Engine results: the start position's eval and then one per move (White's point of view), see engine.evaluate_line.
+    evals: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    report: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # accuracy, counts, turning point

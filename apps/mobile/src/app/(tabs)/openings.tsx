@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { NeedsPlayer } from '@/components/NeedsPlayer';
-import { ConfidenceBadge, DeltaBar, Empty, ErrorBox, Loading, Screen, Segmented, StatsLine, fmtDelta } from '@/components/ui';
+import { ConfidenceBadge, DeltaBar, Empty, ErrorBox, Loading, Screen, Segmented, StatsLine, fmtDelta, usePhone } from '@/components/ui';
 import { api, type Color } from '@/lib/api';
 import { fmtExit } from '@/lib/format';
 import { usePlayer } from '@/lib/player';
@@ -16,6 +16,7 @@ type Group = 'family' | 'variation';
 
 export default function Openings() {
   const { username, days } = usePlayer();
+  const phone = usePhone();
   const [color, setColor] = useState<ColorOpt>('all');
   const [group, setGroup] = useState<Group>('family');
   const q = useQuery({
@@ -26,7 +27,7 @@ export default function Openings() {
 
   if (!username) return <NeedsPlayer />;
   return (
-    <Screen range title="Lines & Tree" subtitle="How you score in each opening, compared with what your ratings predict.">
+    <Screen range title="Openings" subtitle="How you score in each opening, compared with what your ratings predict.">
       <LinesNav current="openings" />
       <View style={styles.controls}>
         <Segmented
@@ -58,23 +59,33 @@ export default function Openings() {
           accessibilityRole="button"
           accessibilityLabel={`${r.name} as ${r.color}`}
         >
-          <View style={{ flex: 1, minWidth: 200, gap: 2 }}>
-            <Text style={[font.body, { fontWeight: '600' }]} numberOfLines={2}>
-              {r.name}
-            </Text>
+          <View style={phone ? { width: '100%', gap: 2 } : { flex: 1, minWidth: 200, gap: 2 }}>
+            <View style={{ flexDirection: 'row', gap: space(3) }}>
+              <Text style={[font.body, { flex: 1, minWidth: 0, fontWeight: '700' }]} numberOfLines={2}>
+                {r.name}
+              </Text>
+              {phone && <Text style={[font.body, styles.delta, styles.deltaPhone]}>{fmtDelta(r.stats.delta_pct)}</Text>}
+            </View>
             <Text style={font.tiny}>
               {r.eco ? `${r.eco} · ` : ''}as {r.color}
               {r.exit_eval ? ` · ${fmtExit(r.exit_eval)}` : ''}
             </Text>
             <StatsLine stats={r.stats} />
           </View>
-          <View style={{ alignItems: 'flex-end', gap: 4 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
-              <DeltaBar stats={r.stats} width={110} />
-              <Text style={[font.body, styles.delta]}>{fmtDelta(r.stats.delta_pct)}</Text>
+          {phone ? (
+            <View style={styles.phoneFoot}>
+              <DeltaBar stats={r.stats} width={130} />
+              <ConfidenceBadge confidence={r.stats.confidence} />
             </View>
-            <ConfidenceBadge confidence={r.stats.confidence} />
-          </View>
+          ) : (
+            <View style={{ alignItems: 'flex-end', gap: 4 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+                <DeltaBar stats={r.stats} width={110} />
+                <Text style={[font.body, styles.delta]}>{fmtDelta(r.stats.delta_pct)}</Text>
+              </View>
+              <ConfidenceBadge confidence={r.stats.confidence} />
+            </View>
+          )}
         </Pressable>
       ))}
       {q.data && q.data.length > 0 && (
@@ -96,10 +107,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space(3),
     backgroundColor: colors.card,
-    padding: space(3.5),
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    padding: space(4),
+    borderRadius: 14,
+    borderWidth: 1,
     borderColor: colors.line,
   },
+  deltaPhone: { fontWeight: '800' },
+  phoneFoot: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   delta: { width: 52, textAlign: 'right', fontVariant: ['tabular-nums'] },
 });

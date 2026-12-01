@@ -5,10 +5,10 @@ import { FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from
 
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { TopBar } from '@/components/TopBar';
-import { Button, Empty, ErrorBox, Loading, Segmented } from '@/components/ui';
+import { Button, Empty, ErrorBox, Icon, Loading, PageTitle, Segmented, usePhone } from '@/components/ui';
 import { api, type Color, type GameSummary } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
-import { colors, font, space } from '@/lib/theme';
+import { colors, font, space, WIDE } from '@/lib/theme';
 
 const PAGE = 40;
 type ColorOpt = 'all' | Color;
@@ -16,6 +16,7 @@ type ResultOpt = 'all' | 'win' | 'draw' | 'loss';
 
 export default function Games() {
   const { username, days } = usePlayer();
+  const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ opening?: string; color?: string }>();
   const [color, setColor] = useState<ColorOpt>('all');
   const [result, setResult] = useState<ResultOpt>('all');
@@ -53,17 +54,17 @@ export default function Games() {
   return (
     <FlatList
       style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, width < WIDE && styles.contentNarrow]}
       data={items}
       keyExtractor={(g) => String(g.id)}
       renderItem={({ item }) => <GameRow g={item} />}
       ListHeaderComponent={
         <View style={{ gap: space(3), marginBottom: space(2) }}>
           <TopBar range />
-          <Text style={[font.display, { fontSize: 34, lineHeight: 40 }]}>Games</Text>
-          <Text style={[font.body, { color: colors.muted, marginTop: -space(2) }]}>
-            {total != null ? `${total.toLocaleString()} games. ` : ''}Open one for a move-by-move review with the moments that cost you.
-          </Text>
+          <PageTitle
+            title="Games"
+            subtitle={`${total != null ? `${total.toLocaleString()} games. ` : ''}Open one for a move-by-move review with the moments that cost you.`}
+          />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
             <Segmented
               options={[
@@ -86,14 +87,14 @@ export default function Games() {
             />
           </View>
           {opening && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
-              <Text style={font.small}>Opening: {opening}</Text>
-              <Pressable onPress={() => setOpening(undefined)} accessibilityRole="button">
-                <Text style={[font.small, { color: colors.accent, fontWeight: '600' }]}>Clear</Text>
+            <View style={styles.filter}>
+              <Text style={[font.small, { flexShrink: 1, color: colors.ink, fontWeight: '600' }]}>Opening: {opening}</Text>
+              <Pressable onPress={() => setOpening(undefined)} accessibilityRole="button" accessibilityLabel="Clear the opening filter" hitSlop={8} style={styles.clear}>
+                <Icon name="x" size={16} color={colors.accent} />
+                <Text style={[font.small, { color: colors.accent, fontWeight: '700' }]}>Clear</Text>
               </Pressable>
             </View>
           )}
-          {total != null && <Text style={font.tiny}>{total} games</Text>}
           {q.isLoading && <Loading />}
           {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
           {q.data && items.length === 0 && <Empty title="No games match these filters" />}
@@ -114,22 +115,28 @@ const RESULT_COLOR = { win: colors.good, draw: colors.neutral, loss: colors.bad 
 
 function GameRow({ g }: { g: GameSummary }) {
   const { width } = useWindowDimensions();
-  const date = new Date(g.played_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const phone = usePhone();
+  const played = new Date(g.played_at);
+  const thisYear = played.getFullYear() === new Date().getFullYear();
+  const date = played.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: phone && thisYear ? undefined : 'numeric' });
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/game', params: { id: String(g.id) } })}
-      style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
+      style={({ pressed }) => [styles.row, phone && { padding: space(3) }, pressed && { opacity: 0.7 }]}
       accessibilityRole="button"
-      accessibilityLabel={`${g.result} against ${g.opp_name}`}
+      accessibilityLabel={`${g.result} against ${g.opp_name} as ${g.color}`}
     >
       <View style={[styles.result, { backgroundColor: RESULT_COLOR[g.result] }]}>
         <Text style={styles.resultText}>{g.result === 'win' ? 'W' : g.result === 'loss' ? 'L' : 'D'}</Text>
       </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[font.body, { fontWeight: '600' }]} numberOfLines={1}>
-          {g.color === 'white' ? '♔' : '♚'} vs {g.opp_name}
-          {g.opp_rating ? <Text style={font.small}> ({g.opp_rating})</Text> : null}
-        </Text>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View style={styles.opponent}>
+          <View style={[styles.side, { backgroundColor: g.color === 'white' ? '#FFFFFF' : colors.ink }]} accessibilityLabel={`You had ${g.color}`} />
+          <Text style={[font.body, { flexShrink: 1, fontWeight: '600' }]} numberOfLines={1}>
+            {g.opp_name}
+            {g.opp_rating ? <Text style={font.small}> ({g.opp_rating})</Text> : null}
+          </Text>
+        </View>
         <Text style={font.small} numberOfLines={1}>
           {g.opening_name ?? 'Unknown opening'}
         </Text>
@@ -154,6 +161,12 @@ function GameRow({ g }: { g: GameSummary }) {
 
 const styles = StyleSheet.create({
   content: { padding: space(6), paddingTop: space(4), gap: space(2), width: '100%', maxWidth: 1240, alignSelf: 'center' },
+  contentNarrow: { paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(8) },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: space(3), alignSelf: 'flex-start', maxWidth: '100%', paddingLeft: space(3.5), borderRadius: 14, backgroundColor: colors.limeSoft },
+  clear: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: space(3) },
+  opponent: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
+  // The color you had, as a small board square.
+  side: { width: 11, height: 11, borderRadius: 3, borderWidth: 1, borderColor: colors.ink },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

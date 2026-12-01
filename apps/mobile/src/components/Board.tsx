@@ -1,13 +1,13 @@
 import { memo, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, View, type HostInstance } from 'react-native';
-import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { colors } from '@/lib/theme';
 import type { Color } from '@/lib/api';
 
 // Filled glyphs for both colors (outlined white glyphs render inconsistently across platforms);
 // white pieces get a white fill with a dark outline. U+FE0E forces text, not emoji, presentation.
-const GLYPH: Record<string, string> = {
+export const GLYPH: Record<string, string> = {
   k: '♚︎',
   q: '♛︎',
   r: '♜︎',
@@ -31,7 +31,45 @@ interface Props {
   lastMove?: string | null; // UCI, e.g. "e2e4"
   arrows?: Arrow[];
   selected?: string | null; // a square to outline, e.g. "e2"
+  dots?: string[]; // squares marked with a dot (a ring if a piece stands there), e.g. where the selected piece can go
+  check?: string | null; // the square of a king in check
   onSquarePress?: (square: string) => void; // makes the board interactive: tap a piece then a square, or drag it
+}
+
+/**
+ * A piece as SVG text. White pieces are drawn as an outline with the white shape on top, so the outline can't
+ * darken the fine parts of the glyph (a white king must not look black).
+ */
+function Glyph({ piece, x, y, fontSize }: { piece: string; x: number; y: number; fontSize: number }) {
+  const g = GLYPH[piece.toLowerCase()];
+  const white = piece === piece.toUpperCase();
+  const at = { x, y, fontSize, textAnchor: 'middle' as const, pointerEvents: 'none' as const };
+  if (!white) {
+    return (
+      <SvgText {...at} fill={colors.ink}>
+        {g}
+      </SvgText>
+    );
+  }
+  return (
+    <G pointerEvents="none">
+      <SvgText {...at} fill={colors.ink} stroke={colors.ink} strokeWidth={fontSize * 0.06}>
+        {g}
+      </SvgText>
+      <SvgText {...at} fill="#FFFFFF">
+        {g}
+      </SvgText>
+    </G>
+  );
+}
+
+/** One piece, drawn like on the board: 'Q' is a white queen, 'q' a black one. */
+export function PieceIcon({ piece, size }: { piece: string; size: number }) {
+  return (
+    <Svg width={size} height={size}>
+      <Glyph piece={piece} x={size / 2} y={size * 0.8} fontSize={size * 0.82} />
+    </Svg>
+  );
 }
 
 function parsePlacement(fen: string): (string | null)[][] {
@@ -46,7 +84,7 @@ function parsePlacement(fen: string): (string | null)[][] {
   });
 }
 
-function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], selected, onSquarePress }: Props) {
+function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], selected, dots, check, onSquarePress }: Props) {
   const sq = size / 8;
   const grid = parsePlacement(fen);
   const flip = orientation === 'black';
@@ -131,6 +169,9 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
       if (hl.includes(name)) {
         squares.push(<Rect key={`h${name}`} x={col * sq} y={row * sq} width={sq} height={sq} fill={colors.highlight} />);
       }
+      if (check === name) {
+        squares.push(<Rect key={`c${name}`} x={col * sq} y={row * sq} width={sq} height={sq} fill={colors.bad} opacity={0.7} />);
+      }
       if (selected === name) {
         squares.push(
           <Rect key={`sel${name}`} x={col * sq + 2} y={row * sq + 2} width={sq - 4} height={sq - 4} fill="none" stroke={colors.accent} strokeWidth={4} />,
@@ -138,21 +179,7 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
       }
       const piece = grid[7 - rank]?.[file];
       if (piece && drag?.square !== name) {
-        const white = piece === piece.toUpperCase();
-        pieces.push(
-          <SvgText
-            key={`p${name}`}
-            x={col * sq + sq / 2}
-            y={row * sq + sq * 0.8}
-            fontSize={sq * 0.82}
-            textAnchor="middle"
-            fill={white ? '#FFFFFF' : colors.ink}
-            stroke={colors.ink}
-            strokeWidth={white ? sq * 0.03 : 0}
-          >
-            {GLYPH[piece.toLowerCase()]}
-          </SvgText>,
-        );
+        pieces.push(<Glyph key={`p${name}`} piece={piece} x={col * sq + sq / 2} y={row * sq + sq * 0.8} fontSize={sq * 0.82} />);
       }
     }
   }
@@ -178,6 +205,19 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
       <G>{squares}</G>
       <G>{labels}</G>
       <G>{pieces}</G>
+      {dots && dots.length > 0 && (
+        <G pointerEvents="none">
+          {dots.map((d) => {
+            const p = centre(d);
+            const taken = !!grid[8 - Number(d[1])]?.[FILES.indexOf(d[0])];
+            return taken ? (
+              <Circle key={`d${d}`} cx={p.x} cy={p.y} r={sq * 0.44} fill="none" stroke={colors.accent} strokeWidth={sq * 0.08} opacity={0.75} />
+            ) : (
+              <Circle key={`d${d}`} cx={p.x} cy={p.y} r={sq * 0.15} fill={colors.accent} opacity={0.6} />
+            );
+          })}
+        </G>
+      )}
       {onSquarePress && (
         <G>
           {Array.from({ length: 64 }, (_, i) => {
@@ -220,20 +260,7 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
           );
         })}
       </G>
-      {dragged && drag && (
-        <SvgText
-          x={drag.x}
-          y={drag.y + sq * 0.3}
-          fontSize={sq * 0.95}
-          textAnchor="middle"
-          fill={dragged === dragged.toUpperCase() ? '#FFFFFF' : colors.ink}
-          stroke={colors.ink}
-          strokeWidth={dragged === dragged.toUpperCase() ? sq * 0.03 : 0}
-          pointerEvents="none"
-        >
-          {GLYPH[dragged.toLowerCase()]}
-        </SvgText>
-      )}
+      {dragged && drag && <Glyph piece={dragged} x={drag.x} y={drag.y + sq * 0.3} fontSize={sq * 0.95} />}
     </Svg>
   );
   if (!onSquarePress) return svg;

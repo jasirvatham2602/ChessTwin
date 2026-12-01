@@ -19,6 +19,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+import numpy as np
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -111,19 +112,34 @@ def _stratified_diff(aggs: _Aggs) -> float | None:
     return num / wsum if wsum else None
 
 
+def _resamples(n: int, rng: random.Random) -> np.ndarray:
+    """How often each of n games is drawn, in every bootstrap resample (BOOTSTRAP, n)."""
+    return np.random.default_rng(rng.getrandbits(64)).multinomial(n, np.full(n, 1 / n), size=BOOTSTRAP).astype(np.float64)
+
+
+def _interval(diffs: np.ndarray, digits: int) -> tuple[tuple[float, float], float]:
+    """95% range and two-sided p-value from resampled differences."""
+    diffs = np.sort(diffs)
+    k = len(diffs)
+    lo, hi = diffs[int(0.025 * k)], diffs[int(0.975 * k) - 1]
+    below = float((diffs <= 0).mean())
+    return (round(float(lo), digits), round(float(hi), digits)), max(min(1.0, 2 * min(below, 1 - below)), 1 / k)
+
+
 def _bootstrap(aggs: _Aggs, rng: random.Random) -> tuple[tuple[float, float], float]:
-    n = len(aggs)
-    diffs = []
-    for _ in range(BOOTSTRAP):
-        d = _stratified_diff([aggs[rng.randrange(n)] for _ in range(n)])
-        if d is not None:
-            diffs.append(d)
-    diffs.sort()
-    lo = diffs[int(0.025 * len(diffs))]
-    hi = diffs[int(0.975 * len(diffs)) - 1]
-    below = sum(x <= 0 for x in diffs) / len(diffs)
-    p = min(1.0, 2 * min(below, 1 - below))
-    return (round(lo, 2), round(hi, 2)), max(p, 1 / len(diffs))
+    """_stratified_diff for every resample of whole games at once (resampling in Python took seconds per profile)."""
+    strata = {s: k for k, s in enumerate(dict.fromkeys(s for g in aggs for s in g))}
+    cells = np.zeros((len(aggs), len(strata), 4))
+    for i, g in enumerate(aggs):
+        for s, v in g.items():
+            cells[i, strata[s]] = v
+    tot = (_resamples(len(aggs), rng) @ cells.reshape(len(aggs), -1)).reshape(BOOTSTRAP, len(strata), 4)
+    a, b, c, d = (tot[:, :, k] for k in range(4))
+    ok = (b > 0) & (d > 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        num = np.where(ok, b * (a / b - c / d), 0.0).sum(axis=1)
+    weight = np.where(ok, b, 0.0).sum(axis=1)
+    return _interval(num[weight > 0] / weight[weight > 0], 2)
 
 
 def _bh(ps: list[float]) -> list[float]:
@@ -367,16 +383,6 @@ PEER_MIN_EFFECT = 2.0  # percentage points of mistake rate
 MISTAKE = 10.0
 
 
-def _peer_rate_diff(aggs: list[list[float]]) -> float | None:
-    """aggs per game: [mistakes, expected_sum, n]. Returns (actual - expected) mistake rate in points."""
-    m = e = n = 0.0
-    for a, b, c in aggs:
-        m += a
-        e += b
-        n += c
-    return 100 * (m - e) / n if n else None
-
-
 def analyze_peers(session: Session, player_id: int) -> list[GroupResult]:
     """Actual vs. rating-expected mistake rate, overall and per kind of position."""
     rows = session.execute(
@@ -418,16 +424,8 @@ def analyze_peers(session: Session, player_id: int) -> list[GroupResult]:
             compared_with="players at your rating in the same positions",
         )
         if len(aggs) >= MIN_GAMES and len(sel) >= MIN_MOVES:
-            diffs = []
-            n = len(aggs)
-            for _ in range(BOOTSTRAP):
-                d = _peer_rate_diff([aggs[rng.randrange(n)] for _ in range(n)])
-                if d is not None:
-                    diffs.append(d)
-            diffs.sort()
-            g.ci95 = (round(diffs[int(0.025 * len(diffs))], 1), round(diffs[int(0.975 * len(diffs)) - 1], 1))
-            below = sum(x <= 0 for x in diffs) / len(diffs)
-            g.p = max(min(1.0, 2 * min(below, 1 - below)), 1 / len(diffs))
+            m, e, n = (_resamples(len(aggs), rng) @ np.array(aggs)).T
+            g.ci95, g.p = _interval(100 * (m - e) / n, 1)
         worst = sorted((r for r in sel if r.win_pct_loss >= MISTAKE), key=lambda r: r.expected_mistake)
         g.evidence = [
             {"game_id": r.game_id, "ply": r.ply, "san": r.san, "fen": r.fen_before, "win_pct_loss": round(r.win_pct_loss, 1)}

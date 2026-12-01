@@ -21,14 +21,20 @@ class Settings(BaseSettings):
     session_secret: str | None = None
     # Refuse to start without them, so a misconfigured public server can't come up open.
     require_sign_in: bool = False
-    # User accounts: each one has private players, drills, twins and chats. A site password, if set, becomes the
-    # invite code for creating an account. Needs CHESSAPP_SESSION_SECRET.
+    # User accounts: each one has private players, drills, twins and chats. Anyone may sign up unless invite_only is on;
+    # then the site password is the invite code. Needs CHESSAPP_SESSION_SECRET.
     accounts: bool = False
+    invite_only: bool = False
+    # Ceilings that keep a small open server usable.
+    max_accounts: int = 500
+    max_sign_ups_per_day: int = 60
+    max_running_jobs: int = 3  # imports and analyses, everyone together
+    max_total_games: int = 100_000
     # Google sign-in (optional): an OAuth client of type "Web application", and this site's own address.
     google_client_id: str | None = None
     google_client_secret: str | None = None
     public_url: str | None = None  # like https://example.com, no slash at the end
-    max_players_per_user: int = 20
+    max_players_per_user: int = 10
     max_games_per_import: int = 2000  # with accounts on
     max_games_per_player: int = 5000  # with accounts on
     chat_daily_limit_total: int = 300  # all accounts together, so the AI bill has a ceiling

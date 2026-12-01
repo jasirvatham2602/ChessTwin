@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 
 import { Board } from '@/components/Board';
+import { TrainNav } from '@/components/SectionNav';
 import { Button, Card, Empty, ErrorBox, Loading, Screen } from '@/components/ui';
 import { api, type Drill } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
@@ -25,9 +26,18 @@ export default function DrillScreen() {
   const [score, setScore] = useState({ right: 0, tried: 0 });
   const title = params.title ? `Practice: ${params.title}` : 'Practice your mistakes';
 
-  if (q.isLoading) return <Loading label="Finding positions…" />;
+  // The section tabs show on the general session; one for a single topic is opened from a page and goes back to it.
+  const nav = params.title ? null : <TrainNav current="drill" />;
+
+  if (q.isLoading) return (
+    <Screen back title={title}>
+      {nav}
+      <Loading label="Finding positions…" />
+    </Screen>
+  );
   if (q.error) return (
     <Screen back title={title}>
+      {nav}
       <ErrorBox error={q.error} onRetry={() => q.refetch()} />
     </Screen>
   );
@@ -35,6 +45,7 @@ export default function DrillScreen() {
   if (!list.length) {
     return (
       <Screen back title={title}>
+        {nav}
         <Empty
           title="Nothing due here right now"
           body="Positions you've solved come back on a schedule. If you haven't practiced yet, drills need games with engine analysis that includes the better move: run “Analyze with Stockfish” on the Home tab."
@@ -45,14 +56,15 @@ export default function DrillScreen() {
   if (index >= list.length) {
     return (
       <Screen back title={title}>
+        {nav}
         <Card>
           <Text style={font.title}>Done: {score.right} of {score.tried} found the engine's move</Text>
           <Text style={[font.small, { marginTop: space(1) }]}>
             Missed positions come back first next time; ones you solve return after 1, 3, 7, 21 and then 60 days.
           </Text>
-          <View style={{ flexDirection: 'row', gap: space(2), marginTop: space(3) }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(3) }}>
             <Button title="Start over" onPress={() => { setIndex(0); setScore({ right: 0, tried: 0 }); }} />
-            <Button title="Back to the plan" kind="secondary" onPress={() => router.back()} />
+            <Button title="Back to the plan" kind="secondary" onPress={() => router.navigate('/study')} />
           </View>
         </Card>
       </Screen>
@@ -60,6 +72,7 @@ export default function DrillScreen() {
   }
   return (
     <Screen back title={title}>
+      {nav}
       <Puzzle
         key={`${list[index].game_id}-${list[index].ply}`}
         drill={list[index]}
@@ -127,7 +140,7 @@ function Puzzle({ drill, number, total, onDone, onNext }: { drill: Drill; number
   const moveNo = Math.ceil(drill.ply / 2);
 
   return (
-    <View style={{ gap: space(3), flexDirection: width >= 900 ? 'row' : 'column', alignItems: 'flex-start' }}>
+    <View style={{ gap: space(3), flexDirection: width >= 900 ? 'row' : 'column', alignItems: width >= 900 ? 'flex-start' : 'stretch' }}>
       <Board
         fen={showBest ? drill.fen : fen}
         size={size}
@@ -137,7 +150,7 @@ function Puzzle({ drill, number, total, onDone, onNext }: { drill: Drill; number
         selected={selected}
         onSquarePress={onSquare}
       />
-      <Card style={{ flex: 1, minWidth: 280 }}>
+      <Card style={width >= 900 ? { flex: 1, minWidth: 280 } : undefined}>
         <Text style={font.tiny}>
           Position {number} of {total}
           {drill.status === 'review' ? ` · review (${drill.box} right in a row so far)` : ' · new'}

@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Board } from '@/components/Board';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
+import { TrainNav } from '@/components/SectionNav';
 import { Button, Card, Empty, ErrorBox, Loading, Screen } from '@/components/ui';
 import { api, type StudyItem } from '@/lib/api';
 import { fmtExit } from '@/lib/format';
@@ -14,9 +15,15 @@ export default function Study() {
   const { username } = usePlayer();
   const q = useQuery({ queryKey: ['study', username], queryFn: () => api.study(username!), enabled: !!username });
   if (!username) return <NeedsPlayer />;
-  if (q.isLoading) return <Loading label="Building your study plan…" />;
+  if (q.isLoading) return (
+    <Screen title="Your study" highlight="plan.">
+      <TrainNav current="study" />
+      <Loading label="Building your study plan…" />
+    </Screen>
+  );
   if (q.error) return (
-    <Screen>
+    <Screen title="Your study" highlight="plan.">
+      <TrainNav current="study" />
       <ErrorBox error={q.error} onRetry={() => q.refetch()} />
     </Screen>
   );
@@ -25,6 +32,7 @@ export default function Study() {
 
   return (
     <Screen title="Your study" highlight="plan." subtitle="What to keep, what to review and what to practice, built only from findings that passed the checks.">
+      <TrainNav current="study" />
       <Card>
         <Text style={font.h2}>Today's practice</Text>
         <Text style={[font.small, { marginTop: space(1) }]}>
@@ -36,6 +44,7 @@ export default function Study() {
           <View style={{ marginTop: space(3), gap: space(2) }}>
             <View style={{ alignSelf: 'flex-start' }}>
               <Button
+                icon="target"
                 title={
                   plan.drill_progress.due > 0
                     ? `Review ${plan.drill_progress.due} due, then new positions`
@@ -75,9 +84,13 @@ function Section({ title, subtitle, items, tint }: { title: string; subtitle: st
   if (!items.length) return null;
   return (
     <View style={{ gap: space(2) }}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space(2), marginTop: space(2) }}>
-        <View style={[styles.dot, { backgroundColor: tint }]} />
-        <Text style={font.title}>{title}</Text>
+      <View style={{ gap: 2, marginTop: space(3) }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+          <View style={[styles.dot, { backgroundColor: tint }]} />
+          <Text style={[font.title, { fontSize: 22 }]} accessibilityRole="header">
+            {title}
+          </Text>
+        </View>
         <Text style={font.small}>{subtitle}</Text>
       </View>
       <View style={styles.grid}>
@@ -99,7 +112,7 @@ function ItemCard({ item }: { item: StudyItem }) {
         <View style={styles.line}>
           <Board fen={item.line.fen} size={132} orientation={item.opening?.color ?? 'white'} />
           <View style={{ flex: 1, gap: 4, minWidth: 160 }}>
-            <Text style={[font.tiny, { textTransform: 'uppercase', letterSpacing: 0.6 }]}>Where results drop most</Text>
+            <Text style={[font.tiny, { fontWeight: '600' }]}>Where results drop most</Text>
             <Text style={font.mono}>{item.line.moves}</Text>
             <Text style={font.small}>
               {item.line.games} games · {item.line.delta_pct > 0 ? '+' : ''}

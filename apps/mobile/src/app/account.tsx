@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
@@ -15,11 +15,13 @@ export default function Account() {
   const [linkProblem] = useState(googleProblem);
   useEffect(clearGoogleProblem, []);
   const out = useMutation({ mutationFn: signOut });
+  const qc = useQueryClient();
   const { welcome } = useLocalSearchParams<{ welcome?: string }>();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [codePw, setCodePw] = useState('');
   const [linkPw, setLinkPw] = useState('');
+  const [oldPw, setOldPw] = useState('');
   const [delPw, setDelPw] = useState('');
   const [delName, setDelName] = useState('');
 
@@ -37,6 +39,14 @@ export default function Account() {
     mutationFn: () => api.unlinkGoogle(linkPw),
     onSuccess: async () => {
       setLinkPw('');
+      await refresh();
+    },
+  });
+  const claim = useMutation({
+    mutationFn: () => api.claim(oldPw),
+    onSuccess: async () => {
+      setOldPw('');
+      await qc.invalidateQueries({ queryKey: ['players'] });
       await refresh();
     },
   });
@@ -69,6 +79,24 @@ export default function Account() {
         </View>
         {(out.error || everywhere.error || linkProblem) && <ErrorBox error={out.error || everywhere.error || linkProblem} />}
       </Card>
+
+      {(session.claimable || claim.isSuccess) && (
+        <Card title="Players from before accounts" subtitle="Players imported before this site had accounts. Enter the old site password to move them to your account.">
+          <View style={{ gap: space(4) }}>
+            {claim.data ? (
+              <Text style={[font.small, { color: colors.good }]}>
+                {claim.data.claimed === 1 ? '1 player is' : `${claim.data.claimed} players are`} now yours. You'll find them in the player menu.
+              </Text>
+            ) : (
+              <>
+                <Field label="Old site password" value={oldPw} onChangeText={setOldPw} secret autoComplete="off" />
+                <Button title={claim.isPending ? 'Moving…' : 'Move them to my account'} kind="secondary" onPress={() => claim.mutate()} disabled={!oldPw || claim.isPending} />
+              </>
+            )}
+            {claim.error && <ErrorBox error={claim.error} />}
+          </View>
+        </Card>
+      )}
 
       <Card title={user.has_password ? 'Change password' : 'Add a password'} subtitle="Signs you out on your other devices.">
         <View style={{ gap: space(4) }}>

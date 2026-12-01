@@ -61,6 +61,15 @@ export default function TwinScreen() {
         />
       )}
       {train.error && <ErrorBox error={train.error} />}
+      {t?.available && (
+        <Card
+          title="Play a real game"
+          icon="clock"
+          subtitle="Bullet, blitz or rapid with a real clock and no help: no hints, no arrows, no takebacks. Analyze it afterwards."
+        >
+          <Button title="Play a real game" icon="play" onPress={() => router.navigate(vs ? { pathname: '/play', params: { vs } } : '/play')} />
+        </Card>
+      )}
       {t?.available && <PlayTwin username={username} model={t.model} vs={vs} />}
       {t?.model?.evolution && t.model.evolution.changes.length > 0 && <Evolution ev={t.model.evolution} rating={t.model.rating} />}
       <StyleSection username={username} />
@@ -403,8 +412,9 @@ function PlayTwin({ username, model, vs }: { username: string; model: TwinInfo |
 
   return (
     <Card
-      title={mine ? 'Play your twin' : `Play ${oppName}`}
+      title={mine ? 'Practice with hints' : `Practice with hints vs ${oppName}`}
       icon="play-circle"
+      right={<Tag label="Practice · hints and undo · not saved" tone="info" />}
       subtitle={
         mine
           ? model

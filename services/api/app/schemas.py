@@ -1,10 +1,20 @@
 from datetime import datetime
 
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from .services.stats import ResultStats
+
+
+def _whole_ms(v: Any) -> Any:
+    """Clocks come from timers: fractions of a millisecond, or just below zero when the flag falls."""
+    if isinstance(v, float) and abs(v) < 1e12:
+        v = round(v)
+    return max(0, v) if isinstance(v, int) and not isinstance(v, bool) else v
+
+
+Milliseconds = Annotated[int, BeforeValidator(_whole_ms), Field(le=86_400_000)]
 
 
 class PgnUpload(BaseModel):
@@ -218,6 +228,36 @@ class TwinMoveIn(BaseModel):
     fen: str
     # 1 = play like the player (sample from their move probabilities); lower = only their most likely moves.
     temperature: float = 1.0
+    # For a timed game: the mover's clock, so the twin thinks about as long as the player would.
+    clock_ms: Milliseconds | None = None
+    initial_s: float | None = Field(None, ge=0, le=86_400)
+    increment_s: float | None = Field(None, ge=0, le=3_600)
+    ply: int | None = Field(None, ge=0, le=2_000)
+    # Play a typical player (of this rating) instead of the twin.
+    generic: bool = False
+    rating: int | None = Field(None, ge=400, le=3200)
+
+
+class TwinOpponentIn(BaseModel):
+    handle: str | None = Field(None, max_length=80)
+    name: str = Field(min_length=1, max_length=80)
+    kind: Literal["twin", "rating"]
+    rating: int | None = Field(None, ge=0, le=4000)
+
+
+class TwinGameIn(BaseModel):
+    color: Literal["white", "black"]
+    opponent: TwinOpponentIn
+    mode: Literal["like", "best"] = "like"
+    time_control: Literal["1+0", "2+1", "3+0", "3+2", "5+0", "5+3", "10+0", "10+5", "15+10"] | None = None
+    start_fen: str | None = Field(None, max_length=100)
+    moves: list[Annotated[str, Field(min_length=2, max_length=10)]] = Field(max_length=600)
+    clocks_ms: list[Milliseconds | None] = Field([], max_length=600)
+    result: Literal["win", "loss", "draw"]
+    termination: Literal["checkmate", "resign", "timeout", "stalemate", "repetition", "insufficient", "fifty_move", "agreement"]
+    source: Literal["play", "second_chance"] = "play"
+    source_game_id: Annotated[int, Field(ge=1, le=2**31 - 1)] | None = None
+    client_id: str = Field(min_length=1, max_length=64)
 
 
 class DrillAttemptIn(BaseModel):

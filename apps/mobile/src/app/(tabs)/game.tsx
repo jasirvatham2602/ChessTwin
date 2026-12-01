@@ -6,7 +6,7 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDi
 
 import { Board } from '@/components/Board';
 import { EvalGraph } from '@/components/EvalGraph';
-import { Button, Card, ErrorBox, Icon, Loading, Screen, Tag } from '@/components/ui';
+import { Button, Card, ErrorBox, Icon, Loading, Screen, Tag, usePhone } from '@/components/ui';
 import { api, type Color, type GameDetail, type MoveRow } from '@/lib/api';
 import { fmtClock, fmtEval, hovered } from '@/lib/format';
 import { usePlayer } from '@/lib/player';
@@ -43,6 +43,7 @@ function sanOf(fenBefore: string, uci: string | null): string | null {
   }
 }
 
+const QUALITY_INK = { good: colors.good, neutral: colors.muted, warn: colors.warn, bad: colors.bad };
 type Quality = { label: string; tone: 'good' | 'neutral' | 'warn' | 'bad' };
 function quality(m: MoveRow): Quality | null {
   if (!m.by_player || m.win_pct_loss == null) return null;
@@ -57,7 +58,12 @@ export default function GameReview() {
   const { id, ply } = useLocalSearchParams<{ id: string; ply?: string }>();
   const { username } = usePlayer();
   const q = useQuery({ queryKey: ['game', username, id], queryFn: () => api.game(username!, Number(id)), enabled: !!username && !!id });
-  if (q.isLoading) return <Loading label="Loading game…" />;
+  if (q.isLoading)
+    return (
+      <Screen back title="Game review">
+        <Loading label="Loading game…" />
+      </Screen>
+    );
   if (q.error)
     return (
       <Screen back>
@@ -83,7 +89,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
   const { width } = useWindowDimensions();
   const three = width >= 1640;
   const two = width >= 1000;
-  const boardSize = Math.min(two ? 420 : width - 40, 480);
+  const boardSize = Math.min(two ? 420 : width - 32, 480);
   const current: MoveRow | undefined = game.moves[ply - 1];
 
   useEffect(() => {
@@ -121,7 +127,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
     <View style={{ gap: space(3), width: boardSize }}>
       <Board fen={current?.fen_after ?? START} size={boardSize} orientation={game.color} lastMove={current?.uci} />
       <View style={styles.nav}>
-        <Text style={[font.body, { fontWeight: '700', flex: 1 }]}>{current ? `${moveNo(current.ply)}${current.san}` : 'Start'}</Text>
+        <Text style={[font.body, { fontWeight: '700', flex: 1, minWidth: 0 }]} numberOfLines={1}>{current ? `${moveNo(current.ply)}${current.san}` : 'Start'}</Text>
         <NavButton icon="chevrons-left" onPress={() => setPly(0)} label="First move" />
         <NavButton icon="chevron-left" onPress={() => setPly(Math.max(0, ply - 1))} label="Previous move" />
         <NavButton icon={playing ? 'pause' : 'play'} onPress={() => setPlaying(!playing)} label={playing ? 'Pause' : 'Play'} />
@@ -132,21 +138,21 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
         <Card style={{ padding: space(4) }}>
           <Text style={[font.h2, { fontSize: 16, marginBottom: space(1) }]}>Your win chance</Text>
           <Text style={[font.tiny, { marginBottom: space(2) }]}>Above the middle line you're better. Tap the graph to jump to a move.</Text>
-          <EvalGraph moves={game.moves} width={boardSize - space(8)} height={120} playerColor={game.color} ply={ply} onSelect={setPly} />
+          <EvalGraph moves={game.moves} width={boardSize - space(8) - 2} height={120} playerColor={game.color} ply={ply} onSelect={setPly} />
         </Card>
       )}
     </View>
   );
 
   const middle = (
-    <View style={{ flex: 1, gap: space(3), minWidth: 320 }}>
+    <View style={two ? { flex: 1, gap: space(3), minWidth: 320 } : { gap: space(3) }}>
       <MoveTable game={game} ply={ply} onSelect={setPly} />
       <WhyCostly game={game} m={current} costliest={costliest} onSelect={setPly} />
     </View>
   );
 
   const side = (
-    <View style={{ gap: space(3), width: three ? 340 : undefined, flex: three ? undefined : 1, minWidth: 300 }}>
+    <View style={two ? { gap: space(3), width: three ? 340 : undefined, flex: three ? undefined : 1, minWidth: 300 } : { gap: space(3) }}>
       <CoachBox game={game} m={current} />
       <NextInPlan />
       {(game.url ?? game.lichess_url) ? (
@@ -189,7 +195,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
 
 function NavButton({ icon, onPress, label }: { icon: React.ComponentProps<typeof Icon>['name']; onPress: () => void; label: string }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={(st) => [styles.navBtn, hovered(st) && { backgroundColor: colors.bg }]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={(st) => [styles.navBtn, st.pressed && { backgroundColor: colors.limeSoft }, hovered(st) && { backgroundColor: colors.bg }]}>
       <Icon name={icon} size={17} />
     </Pressable>
   );
@@ -197,7 +203,8 @@ function NavButton({ icon, onPress, label }: { icon: React.ComponentProps<typeof
 
 function MoveTable({ game, ply, onSelect }: { game: GameDetail; ply: number; onSelect: (p: number) => void }) {
   const scroller = useRef<ScrollViewInstance>(null);
-  const rowH = 40;
+  const phone = usePhone();
+  const rowH = phone ? 46 : 40;
   useEffect(() => {
     scroller.current?.scrollTo({ y: Math.max(0, (Math.ceil(ply / 2) - 3) * rowH), animated: true });
   }, [ply]);
@@ -212,34 +219,49 @@ function MoveTable({ game, ply, onSelect }: { game: GameDetail; ply: number; onS
     const prevWin = winFor(game.moves[(mine?.ply ?? 1) - 2], game.color);
     const curWin = mine ? winFor(mine, game.color) : null;
     const bad = q?.tone === 'bad';
+    const evalText =
+      bad && prevWin != null && curWin != null
+        ? `${Math.round(prevWin)}% → ${Math.round(curWin)}%`
+        : last.mate_after != null
+          ? `mate ${Math.abs(last.mate_after)}`
+          : last.eval_after_cp != null
+            ? fmtEval(last.eval_after_cp)
+            : '';
     rows.push(
-      <View key={i} style={[styles.tRow, { height: rowH }, active && { backgroundColor: colors.limeSoft }, bad && !active && { backgroundColor: '#FFF6F4' }]}>
-        <Text style={[font.small, { width: 34 }]}>{i / 2 + 1}</Text>
+      <View key={i} style={[styles.tRow, phone && styles.tRowPhone, { height: rowH }, active && { backgroundColor: colors.limeSoft }, bad && !active && { backgroundColor: '#FFF6F4' }]}>
+        <Text style={[font.small, { width: phone ? 24 : 34 }]}>{i / 2 + 1}</Text>
         <MoveCell m={w} active={ply === i + 1} onPress={() => onSelect(i + 1)} />
         {b ? <MoveCell m={b} active={ply === i + 2} onPress={() => onSelect(i + 2)} /> : <View style={{ flex: 1 }} />}
-        <Text style={[font.small, { width: 96, color: colors.ink, fontVariant: ['tabular-nums'] }]}>
-          {bad && prevWin != null && curWin != null
-            ? `${Math.round(prevWin)}% → ${Math.round(curWin)}%`
-            : last.mate_after != null
-              ? `mate ${Math.abs(last.mate_after)}`
-              : last.eval_after_cp != null
-                ? fmtEval(last.eval_after_cp)
-                : ''}
-        </Text>
-        <View style={{ width: 92, alignItems: 'flex-start' }}>{q && <Tag label={q.label} tone={q.tone} />}</View>
+        {phone ? (
+          <View style={{ width: 82 }}>
+            <Text style={[font.tiny, { color: colors.ink, fontVariant: ['tabular-nums'] }]}>{evalText}</Text>
+            {q && <Text style={[font.tiny, { color: QUALITY_INK[q.tone], fontWeight: '700', lineHeight: 15 }]}>{q.label}</Text>}
+          </View>
+        ) : (
+          <>
+            <Text style={[font.small, { width: 96, color: colors.ink, fontVariant: ['tabular-nums'] }]}>{evalText}</Text>
+            <View style={{ width: 92, alignItems: 'flex-start' }}>{q && <Tag label={q.label} tone={q.tone} />}</View>
+          </>
+        )}
       </View>,
     );
   }
   return (
     <Card style={{ padding: 0, overflow: 'hidden' }}>
-      <View style={[styles.tRow, styles.tHead]}>
-        <Text style={[font.tiny, { width: 34 }]}>#</Text>
+      <View style={[styles.tRow, styles.tHead, phone && styles.tRowPhone]}>
+        <Text style={[font.tiny, { width: phone ? 24 : 34 }]}>#</Text>
         <Text style={[font.tiny, { flex: 1 }]}>White</Text>
         <Text style={[font.tiny, { flex: 1 }]}>Black</Text>
-        <Text style={[font.tiny, { width: 96 }]}>Eval (White) / your win chance</Text>
-        <Text style={[font.tiny, { width: 92 }]}>Your move</Text>
+        {phone ? (
+          <Text style={[font.tiny, { width: 82 }]}>Eval, grade</Text>
+        ) : (
+          <>
+            <Text style={[font.tiny, { width: 96 }]}>Eval (White) / your win chance</Text>
+            <Text style={[font.tiny, { width: 92 }]}>Your move</Text>
+          </>
+        )}
       </View>
-      <ScrollView ref={scroller} style={{ maxHeight: rowH * 7 }}>
+      <ScrollView ref={scroller} style={{ maxHeight: rowH * 7 }} nestedScrollEnabled>
         {rows}
       </ScrollView>
     </Card>
@@ -250,7 +272,7 @@ function MoveCell({ m, active, onPress }: { m: MoveRow; active: boolean; onPress
   const l = m.by_player ? moveLabel(m.win_pct_loss) : null;
   const mark = l === 'blunder' ? '??' : l === 'mistake' ? '?' : l === 'inaccuracy' ? '?!' : '';
   return (
-    <Pressable onPress={onPress} style={{ flex: 1 }} accessibilityRole="button">
+    <Pressable onPress={onPress} style={{ flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }} accessibilityRole="button">
       <Text
         style={[
           font.body,
@@ -266,6 +288,7 @@ function MoveCell({ m, active, onPress }: { m: MoveRow; active: boolean; onPress
 }
 
 function WhyCostly({ game, m, costliest, onSelect }: { game: GameDetail; m: MoveRow | undefined; costliest: MoveRow[]; onSelect: (p: number) => void }) {
+  const phone = usePhone();
   const graded = m && m.by_player && (m.win_pct_loss ?? 0) >= 5;
   if (!graded) {
     return (
@@ -277,7 +300,7 @@ function WhyCostly({ game, m, costliest, onSelect }: { game: GameDetail; m: Move
         ) : (
           <View style={{ gap: space(2) }}>
             {costliest.map((c) => (
-              <Pressable key={c.ply} onPress={() => onSelect(c.ply)} style={(st) => [styles.moment, hovered(st) && { borderColor: colors.faint }]} accessibilityRole="button">
+              <Pressable key={c.ply} onPress={() => onSelect(c.ply)} style={(st) => [styles.moment, hovered(st) && { borderColor: colors.lineStrong }]} accessibilityRole="button">
                 <Text style={[font.body, { fontWeight: '700', color: colors.bad, width: 92 }]}>
                   {moveNo(c.ply)}
                   {c.san}
@@ -300,15 +323,15 @@ function WhyCostly({ game, m, costliest, onSelect }: { game: GameDetail; m: Move
     <Card style={{ padding: 0, overflow: 'hidden' }}>
       <View style={styles.whyHead}>
         <Icon name="alert-circle" color={colors.bad} />
-        <Text style={font.h2}>
+        <Text style={[font.h2, { flexShrink: 1 }]}>
           Why {moveNo(m.ply)}
           {m.san} was costly
         </Text>
       </View>
-      <View style={{ padding: space(5), gap: space(4) }}>
+      <View style={{ padding: space(phone ? 4 : 5), gap: space(4) }}>
         {best && best !== m.san && (
           <Reason icon="award" title={`Better was ${moveNo(m.ply)}${best}`}>
-            The engine's choice in this position. You can replay it in a drill from the Study tab.
+            The engine's choice in this position. You can replay it in a drill from the Train tab.
           </Reason>
         )}
         <Reason icon="trending-down" title={`Winning chance dropped ${Math.round(m.win_pct_loss ?? 0)} points`}>
@@ -320,7 +343,7 @@ function WhyCostly({ game, m, costliest, onSelect }: { game: GameDetail; m: Move
             {expected != null
               ? `Players at your rating go wrong in positions like this about ${expected}% of the time${expected >= 20 ? ', so it was a hard one' : expected <= 8 ? ', so most would have found a safe move' : ''}.`
               : m.structure
-                ? `It had ${STRUCTURE[m.structure] ?? m.structure}. Check the Profile tab to see how you do in these positions overall.`
+                ? `It had ${STRUCTURE[m.structure] ?? m.structure}. Check your profile to see how you do in these positions overall.`
                 : ''}
           </Reason>
         )}
@@ -407,7 +430,7 @@ function NextInPlan() {
     <Card title="Next in your study plan" icon="book-open">
       <View style={{ gap: space(3) }}>
         {review && (
-          <Pressable onPress={() => router.navigate('/study')} style={(st) => [styles.planItem, hovered(st) && { borderColor: colors.faint }]} accessibilityRole="link">
+          <Pressable onPress={() => router.navigate('/study')} style={(st) => [styles.planItem, hovered(st) && { borderColor: colors.lineStrong }]} accessibilityRole="link">
             <Text style={font.tiny}>Opening review</Text>
             <Text style={[font.body, { fontWeight: '700' }]}>{review.title}</Text>
             <Text style={font.small} numberOfLines={2}>
@@ -415,7 +438,7 @@ function NextInPlan() {
             </Text>
           </Pressable>
         )}
-        <Pressable onPress={() => router.push('/drill')} style={(st) => [styles.planItem, hovered(st) && { borderColor: colors.faint }]} accessibilityRole="link">
+        <Pressable onPress={() => router.push('/drill')} style={(st) => [styles.planItem, hovered(st) && { borderColor: colors.lineStrong }]} accessibilityRole="link">
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Text style={font.tiny}>Spaced repetition</Text>
             {dp.due > 0 && <Tag label="Due today" tone="bad" />}
@@ -436,18 +459,19 @@ const styles = StyleSheet.create({
   nav: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space(1),
+    gap: 0,
     paddingLeft: space(4),
     paddingRight: space(1),
-    paddingVertical: space(1),
+    paddingVertical: 2,
     borderRadius: radius.md,
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.line,
   },
-  navBtn: { width: 38, height: 34, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  navBtn: { width: 44, height: 44, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
   tHead: { backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.line, height: 36 },
   tRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space(4), gap: space(2) },
+  tRowPhone: { paddingHorizontal: space(3) },
   whyHead: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), paddingHorizontal: space(5), paddingVertical: space(3.5), backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.line },
   moment: { flexDirection: 'row', alignItems: 'center', gap: space(3), padding: space(3), borderRadius: radius.md, borderWidth: 1, borderColor: colors.line },
   ask: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingHorizontal: space(3.5), paddingVertical: space(3), borderRadius: radius.md, backgroundColor: colors.limeSoft },

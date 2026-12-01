@@ -9,7 +9,7 @@ Install Stockfish (macOS: `brew install stockfish`) or set CHESSAPP_STOCKFISH_PA
 
 import logging
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 import chess
@@ -49,12 +49,13 @@ def open_engine(command: list[str] | None = None):
         engine.quit()
 
 
-def evaluate_game(engine: chess.engine.SimpleEngine, sans: list[str], limit: chess.engine.Limit) -> list[dict]:
-    """White-POV evals after every move, in Lichess's analysis format, plus "best": the engine's
-    preferred move in the position before each move (from the previous position's principal variation)."""
-    board = chess.Board()
-    out: list[dict] = []
-    best_next = _best(engine.analyse(board, limit))
+def evaluate_line(engine: chess.engine.SimpleEngine, sans: list[str], limit: chess.engine.Limit, start_fen: str | None = None) -> Iterator[dict]:
+    """White-POV evals of the start position and then after every move, one at a time, in Lichess's analysis
+    format, plus "best": the engine's preferred move in the position before each move."""
+    board = chess.Board(start_fen) if start_fen else chess.Board()
+    info = engine.analyse(board, limit)
+    best_next = _best(info)
+    yield _score(info)
     for san in sans:
         board.push_san(san)
         entry: dict = {}
@@ -68,14 +69,20 @@ def evaluate_game(engine: chess.engine.SimpleEngine, sans: list[str], limit: che
             best_next = None
         else:
             info = engine.analyse(board, limit)
-            score = info["score"].white()
-            if score.is_mate():
-                entry["mate"] = score.mate()
-            else:
-                entry["eval"] = score.score()
+            entry |= _score(info)
             best_next = _best(info)
-        out.append(entry)
-    return out
+        yield entry
+
+
+def evaluate_game(engine: chess.engine.SimpleEngine, sans: list[str], limit: chess.engine.Limit, start_fen: str | None = None) -> list[dict]:
+    """White-POV evals after every move, in Lichess's analysis format, plus "best": the engine's
+    preferred move in the position before each move (from the previous position's principal variation)."""
+    return list(evaluate_line(engine, sans, limit, start_fen))[1:]
+
+
+def _score(info: dict) -> dict:
+    score = info["score"].white()
+    return {"mate": score.mate()} if score.is_mate() else {"eval": score.score()}
 
 
 def _best(info: dict) -> str | None:

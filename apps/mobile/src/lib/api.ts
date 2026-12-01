@@ -207,6 +207,8 @@ export interface Session {
   google: boolean;
   invite_required: boolean;
   user: AccountUser | null;
+  /** Players from before accounts existed are waiting for their owner. */
+  claimable?: boolean;
 }
 
 export interface SignedIn {
@@ -582,7 +584,7 @@ export class ApiError extends Error {
 
 type Query = Record<string, string | number | boolean | string[] | undefined | null>;
 
-function qs(params: Query): string {
+export function qs(params: Query): string {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === '') continue;
@@ -604,7 +606,7 @@ export function onUnauthorized(f: () => void) {
   };
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return requestRaw<T>(path, init);
 }
 
@@ -639,7 +641,7 @@ async function requestRaw<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-const u = (handle: string) => `/players/${encodeURIComponent(handle.trim().toLowerCase())}`;
+export const u = (handle: string) => `/players/${encodeURIComponent(handle.trim().toLowerCase())}`;
 
 export function handleFor(platform: Platform, name: string): string {
   const n = name.trim();
@@ -671,6 +673,7 @@ export const api = {
   unlinkGoogle: (password: string) => request<void>('/me/google', { method: 'DELETE', body: JSON.stringify({ password }) }),
   newRecoveryCode: (password?: string) =>
     request<{ recovery_code: string }>('/me/recovery-code', { method: 'POST', body: JSON.stringify({ password }) }),
+  claim: (code: string) => request<{ claimed: number }>('/me/claim', { method: 'POST', body: JSON.stringify({ code }) }),
   signOutEverywhere: () => request<void>('/me/sign-out-everywhere', { method: 'POST' }),
   deleteAccount: (username: string, password?: string) =>
     request<void>('/me', { method: 'DELETE', body: JSON.stringify({ username, password }) }),

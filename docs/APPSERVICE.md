@@ -41,7 +41,7 @@ curl -fsSLO https://raw.githubusercontent.com/GITHUB_NAME/ChessPrint/main/deploy
 bash create.sh SITE_NAME REGION ghcr.io/github_name/repertoire-coach:latest
 ```
 
-It shows what it will create and asks first, then asks for a contact for Lichess and an invite code. Add a budget
+It shows what it will create and asks first, then asks for a contact for Lichess and a site password (used only for invite-only mode). Add a budget
 alert under **Cost Management → Budgets** ($15 a month).
 
 ## 4. Check it
@@ -57,14 +57,13 @@ alert under **Cost Management → Budgets** ($15 a month).
   minute when something changed and restored at startup. A crash can lose up to a minute. Kept: the newest 5 copies,
   plus one a day for 7 days. Deleting a player removes it from them all.
 - **Update:** push to GitHub, wait for the Image workflow, then press **Restart** in the portal.
-- **Accounts:** people sign up with the invite code, and each account's players, drills, twins and chats are private to it. The
-  **first account created** takes over players imported before accounts existed, so create yours first.
-- **Change the invite code:** in `services/api` on your Mac, with the virtual environment active, run
-  `python -m app.auth`, type the new code and press Return (it shows on screen). Put only the
-  `CHESSAPP_SITE_PASSWORD_HASH` value into the site's **Environment variables**. Changing `CHESSAPP_SESSION_SECRET`
-  isn't needed.
-- **Let anyone sign up:** remove `CHESSAPP_SITE_PASSWORD_HASH` and set `CHESSAPP_REQUIRE_SIGN_IN=0`. One CPU won't serve many
-  people.
+- **Accounts:** anyone can sign up (at most 60 a day and 500 in all: `CHESSAPP_MAX_SIGN_UPS_PER_DAY`,
+  `CHESSAPP_MAX_ACCOUNTS`), and each account's players, drills, twins and chats are private to it. Everyone shares one CPU, so
+  imports and analyses are limited to 3 at a time (`CHESSAPP_MAX_RUNNING_JOBS`).
+- **Players from before accounts:** sign in, open **Account**, and enter the old site password to move them to your account.
+- **Invite-only instead:** set `CHESSAPP_INVITE_ONLY=1`; the site password (`CHESSAPP_SITE_PASSWORD_HASH`) is then the invite code. To
+  change it, in `services/api` on your Mac with the virtual environment active, run `python -m app.auth`, type the new
+  code and press Return (it shows on screen), and put only the `CHESSAPP_SITE_PASSWORD_HASH` value into the site's settings.
 - **Forgotten passwords:** people use their recovery code, or Google if they linked it. Without either, the account can't be opened.
 - **Logs:** `az webapp log tail -g repertoire -n SITE_NAME`
 - **Keep one instance.** Don't scale out: two copies would overwrite each other's data. Azure's own maintenance can
@@ -81,10 +80,14 @@ alert under **Cost Management → Budgets** ($15 a month).
    support email, audience **External**. The app asks only for `openid` and `profile`. Press **Publish app**, or only test users can sign in.
 2. **Clients → Create client → Web application**. Authorized redirect URI, exactly:
    `https://YOUR-SITE/auth/google/callback`
-3. In Azure, the site's **Environment variables → Add** these, then **Apply** (the site restarts):
-   - `CHESSAPP_GOOGLE_CLIENT_ID`
-   - `CHESSAPP_GOOGLE_CLIENT_SECRET` (a secret: don't share it or put it in the repository)
-   - `CHESSAPP_PUBLIC_URL` = `https://YOUR-SITE` (no slash at the end)
+3. In Azure Cloud Shell, run this and paste the client ID and secret when asked (the secret doesn't show):
 
-New people using Google still need the invite code: on **Create account**, enter it and press **Continue with Google**. To add
-Google to an account with a password, use **Account → Link Google**.
+   ```text
+   curl -fsSLO https://raw.githubusercontent.com/GITHUB_NAME/ChessPrint/main/deploy/appservice/google.sh
+   ```
+
+   ```text
+   bash google.sh SITE_NAME
+   ```
+
+To add Google to an account with a password, use **Account → Link Google**.

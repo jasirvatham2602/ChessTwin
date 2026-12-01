@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { Board } from '@/components/Board';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
-import { Button, ConfidenceBadge, DeltaBar, Empty, ErrorBox, Loading, Screen, Segmented, fmtDelta } from '@/components/ui';
+import { Button, ConfidenceBadge, DeltaBar, Empty, ErrorBox, Loading, Screen, Segmented, fmtDelta, usePhone } from '@/components/ui';
 import { api, type Color, type TreeChild } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
 import { LinesNav } from '@/components/SectionNav';
@@ -52,7 +52,7 @@ export default function TreeScreen() {
   );
 
   const list = (
-    <View style={{ flex: 1, gap: space(2), minWidth: 300 }}>
+    <View style={wide ? { flex: 1, gap: space(2), minWidth: 300 } : { gap: space(2) }}>
       <Text style={font.h2}>
         {q.data ? `${q.data.games} games reached this position` : ' '}
       </Text>
@@ -71,7 +71,7 @@ export default function TreeScreen() {
   );
 
   return (
-    <Screen range title="Lines & Tree" subtitle="Walk through your games move by move: what you play, how often, and how it scores.">
+    <Screen range title="Opening" highlight="tree." subtitle="Walk through your games move by move: what you play, how often, and how it scores.">
       <LinesNav current="tree" />
       <Segmented
         options={[
@@ -93,21 +93,22 @@ export default function TreeScreen() {
 }
 
 function MoveRow({ child: c, rank, onPress }: { child: TreeChild; rank: number; onPress: () => void }) {
+  const phone = usePhone();
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.move, pressed && { opacity: 0.7 }]}
+      style={({ pressed }) => [styles.move, phone && { gap: space(2) }, pressed && { opacity: 0.7 }]}
       accessibilityRole="button"
       accessibilityLabel={`Play ${c.san}`}
     >
       <View style={[styles.dot, { backgroundColor: rank < 3 ? ARROW_COLORS[rank] : colors.line }]} />
-      <View style={{ width: 64 }}>
+      <View style={{ width: phone ? 54 : 64 }}>
         <Text style={[font.body, { fontWeight: '700' }]}>{c.san}</Text>
         <Text style={font.tiny}>{c.share_pct}%</Text>
       </View>
-      <View style={{ flex: 1, gap: 2, minWidth: 120 }}>
+      <View style={{ flex: 1, gap: 2, minWidth: phone ? 0 : 120 }}>
         <Text style={font.small}>
-          {c.stats.games} games · {c.stats.wins}W {c.stats.draws}D {c.stats.losses}L
+          {c.stats.games} {c.stats.games === 1 ? 'game' : 'games'} · {c.stats.wins}W {c.stats.draws}D {c.stats.losses}L
         </Text>
         <Text style={font.tiny} numberOfLines={1}>
           {c.opening_name ?? ''}
@@ -116,9 +117,10 @@ function MoveRow({ child: c, rank, onPress }: { child: TreeChild; rank: number; 
       </View>
       <View style={{ alignItems: 'flex-end', gap: 4 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(1.5) }}>
-          <DeltaBar stats={c.stats} width={80} />
-          <Text style={[font.small, { width: 44, textAlign: 'right', color: colors.ink }]}>{fmtDelta(c.stats.delta_pct)}</Text>
+          {!phone && <DeltaBar stats={c.stats} width={80} />}
+          <Text style={[font.small, { width: 44, textAlign: 'right', color: colors.ink, fontWeight: phone ? '700' : undefined, fontVariant: ['tabular-nums'] }]}>{fmtDelta(c.stats.delta_pct)}</Text>
         </View>
+        {phone && <DeltaBar stats={c.stats} width={72} />}
         <ConfidenceBadge confidence={c.stats.confidence} />
       </View>
     </Pressable>
@@ -137,8 +139,8 @@ const styles = StyleSheet.create({
     gap: space(2.5),
     backgroundColor: colors.card,
     padding: space(3),
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    borderWidth: 1,
     borderColor: colors.line,
   },
   dot: { width: 8, height: 8, borderRadius: 4 },

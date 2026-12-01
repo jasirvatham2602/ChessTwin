@@ -73,8 +73,10 @@ def run_migrations(url: str | None = None) -> None:
         if "players" in tables and "alembic_version" not in tables:
             cols = {c["name"] for c in insp.get_columns("moves")} if "moves" in tables else set()
             pcols = {c["name"] for c in insp.get_columns("players")}
-            if "conversations" in tables:
+            if "twin_games" in tables:
                 command.stamp(cfg, "head")  # created by create_all at the latest schema: adopt it
+            elif "conversations" in tables:
+                command.stamp(cfg, "b7e4d2a9c610")
             elif "twin_models" in tables:
                 command.stamp(cfg, "a3c1f0b2d9e4")
             elif "drill_attempts" in tables:
@@ -106,12 +108,17 @@ def mark_interrupted_jobs(bind=None) -> int:
     """
     from sqlalchemy import update
 
-    from .models import Player
+    from .models import Player, TwinGame
 
     n = 0
     with (bind or engine).begin() as conn:
         for status, error in ((Player.import_status, Player.import_error), (Player.analysis_status, Player.analysis_error)):
             n += conn.execute(update(Player).where(status == "running").values({status: "error", error: INTERRUPTED})).rowcount
+        n += conn.execute(
+            update(TwinGame)
+            .where(TwinGame.analysis_status == "running")
+            .values(analysis_status="error", analysis_error=INTERRUPTED)
+        ).rowcount
     return n
 
 

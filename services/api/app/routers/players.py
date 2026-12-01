@@ -37,6 +37,7 @@ from ..services import repertoire as repertoire_svc
 from ..services import stats
 from ..services import study as study_svc
 from ..services import style as style_svc
+from ..services import think as think_svc
 from ..services import twin as twin_svc
 from ..services import validation as validation_svc
 from ..services.handles import parse_handle
@@ -69,6 +70,11 @@ def check_room(session: Session, handle: str) -> None:
     existing = find_player(session, handle)
     if existing is None and len(mine) >= settings.max_players_per_user:
         raise HTTPException(422, f"You have {len(mine)} players, the most an account can hold. Delete one first.")
+    running = session.scalar(select(func.count(Player.id)).where((Player.import_status == "running") | (Player.analysis_status == "running")))
+    if running >= settings.max_running_jobs:
+        raise HTTPException(429, "The server is busy with other imports. Try again in a minute.")
+    if session.scalar(select(func.count(Game.id))) >= settings.max_total_games:
+        raise HTTPException(503, "This server's storage is full.")
     busy = [p for p in mine if p.id != (existing.id if existing else None) and "running" in (p.import_status, p.analysis_status)]
     if busy:
         raise HTTPException(429, f"Wait until {busy[0].display_name} is finished: one import or analysis at a time.")
@@ -456,10 +462,22 @@ def twin_predict(username: str, body: TwinMoveIn, session: DbSession) -> dict:
 
 @router.post("/{username}/twin/move")
 def twin_move(username: str, body: TwinMoveIn, session: DbSession) -> dict:
-    """The twin's move in a position, sampled the way the player chooses moves."""
-    row, rating = _twin_or_generic(session, _player_or_404(session, username))
+    """The twin's move in a position, sampled the way the player chooses moves, and how long it thinks about it."""
+    player = _player_or_404(session, username)
+    row, rating = _twin_or_generic(session, player)
+    if body.generic:
+        row, rating = None, body.rating or rating
     try:
-        return {"trained": row is not None, **twin_svc.choose(row, body.fen, rating, max(0.0, min(body.temperature, 2.0)))}
+        out = twin_svc.choose(row, body.fen, rating, max(0.0, min(body.temperature, 2.0)))
+        think = think_svc.think_ms(
+            None if body.generic else think_svc.habits(session, player),
+            body.fen,
+            body.clock_ms,
+            body.initial_s,
+            body.increment_s,
+            body.ply,
+        )
+        return {"trained": row is not None, **out, "think_ms": think}
     except ValueError as exc:
         raise HTTPException(422, f"Invalid position: {exc}") from exc
 

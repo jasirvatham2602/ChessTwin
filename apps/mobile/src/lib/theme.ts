@@ -5,8 +5,10 @@ export const colors = {
   card: '#FFFFFF',
   ink: '#111511',
   muted: '#5E655E',
-  faint: '#9AA199',
+  // Dark enough for small text (4.5:1) on cards and on the page.
+  faint: '#687068',
   line: '#E5E8E1',
+  lineStrong: '#CDD3C8',
   // Brand: deep green with a lime highlight.
   accent: '#1F5A3A',
   accentSoft: '#E4EFE6',
@@ -17,15 +19,15 @@ export const colors = {
   sidebarHover: '#183526',
   sidebarText: '#E6EEE8',
   sidebarMuted: '#8FA597',
-  good: '#2B7A48',
+  good: '#26713F',
   goodSoft: '#E2F3E6',
-  bad: '#C0412C',
+  bad: '#B43A26',
   badSoft: '#FBE7E2',
-  warn: '#B7791F',
+  warn: '#8A5A12',
   warnSoft: '#FBF1DC',
-  info: '#2F6FB2',
+  info: '#2863A3',
   infoSoft: '#E5EFFA',
-  neutral: '#8A9089',
+  neutral: '#6C746C',
   neutralSoft: '#EEF0EB',
   boardLight: '#EEF1DE',
   boardDark: '#7F9E6C',
@@ -41,11 +43,11 @@ export const radius = { sm: 8, md: 12, lg: 18, pill: 999 };
 
 export const font = {
   display: { fontSize: 40, lineHeight: 46, fontWeight: '800' as const, color: colors.ink, letterSpacing: -1 },
-  title: { fontSize: 24, fontWeight: '800' as const, color: colors.ink, letterSpacing: -0.4 },
-  h2: { fontSize: 18, fontWeight: '700' as const, color: colors.ink, letterSpacing: -0.2 },
-  body: { fontSize: 15, color: colors.ink },
+  title: { fontSize: 24, lineHeight: 30, fontWeight: '800' as const, color: colors.ink, letterSpacing: -0.4 },
+  h2: { fontSize: 18, lineHeight: 24, fontWeight: '700' as const, color: colors.ink, letterSpacing: -0.2 },
+  body: { fontSize: 15, lineHeight: 22, color: colors.ink },
   small: { fontSize: 13.5, color: colors.muted, lineHeight: 19 },
-  tiny: { fontSize: 12, color: colors.muted },
+  tiny: { fontSize: 12, lineHeight: 17, color: colors.muted },
   mono: { fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, Menlo, monospace' }), fontSize: 13, color: colors.ink },
 };
 
@@ -67,3 +69,6 @@ export function moveLabel(loss: number | null): 'blunder' | 'mistake' | 'inaccur
 
 /** Above this width the app shows a sidebar instead of bottom tabs. */
 export const WIDE = 900;
+
+/** Below this width pages use their phone layout (one column, compact rows). */
+export const PHONE = 600;

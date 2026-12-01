@@ -8,7 +8,7 @@ import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { Card, Empty, ErrorBox, Loading, Screen, Segmented } from '@/components/ui';
 import { api, type Color, type RepertoireDeviation, type RepertoireGame, type RepertoireSurprise } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
-import { LinesNav } from '@/components/SectionNav';
+import { TrainNav } from '@/components/SectionNav';
 import { colors, font, radius, space } from '@/lib/theme';
 
 const RECENT = [
@@ -32,8 +32,8 @@ export default function RepertoireCheck() {
 
   const r = q.data;
   return (
-    <Screen title="Lines & Tree" subtitle="Did your recent games stick to the opening moves you usually play?">
-      <LinesNav current="repertoire" />
+    <Screen title="Repertoire" highlight="check." subtitle="Did your recent games stick to the opening moves you usually play?">
+      <TrainNav current="repertoire" />
       <Card>
         <Text style={font.h2}>Did you stick to your lines?</Text>
         <Text style={[font.small, { marginTop: space(1), marginBottom: space(3) }]}>
@@ -61,7 +61,7 @@ export default function RepertoireCheck() {
               {r.summary.avg_moves_in_book} moves.
             </Text>
             <View style={styles.tiles}>
-              <Tile n={r.summary.you_left} label="You left your line first" tint={colors.mistake} />
+              <Tile n={r.summary.you_left} label="You left your line first" tint={colors.warn} />
               <Tile n={r.summary.opponent_left} label="Opponent surprised you" tint={colors.accent} />
               <Tile n={r.summary.book_ended} label="Your usual line ran out" tint={colors.muted} />
               <Tile n={r.summary.stayed} label="Stayed in line all 12 moves" tint={colors.good} />
@@ -134,8 +134,8 @@ function DeviationCard({ d }: { d: RepertoireDeviation }) {
   return (
     <Card>
       <View style={[styles.devWrap, width >= 760 && { flexDirection: 'row' }]}>
-        <Board fen={d.fen} size={Math.min(240, width - 64)} orientation={d.color} arrows={arrows} />
-        <View style={{ flex: 1, gap: space(1.5), minWidth: 240 }}>
+        <Board fen={d.fen} size={Math.min(240, width - 66)} orientation={d.color} arrows={arrows} />
+        <View style={[{ gap: space(1.5) }, width >= 760 && { flex: 1, minWidth: 240 }]}>
           <Text style={[font.body, { fontWeight: '700' }]}>
             As {d.color}: {d.played.map((p) => p.san).join(' / ')} instead of {d.move_label}
           </Text>
@@ -170,7 +170,7 @@ function DeviationCard({ d }: { d: RepertoireDeviation }) {
 function SurpriseRow({ s }: { s: RepertoireSurprise }) {
   return (
     <Pressable onPress={() => openGame(s.game_ids[0], s.ply)} accessibilityRole="link" style={styles.row}>
-      <Text style={[font.body, { fontWeight: '600', width: 110 }]}>{s.move_label}</Text>
+      <Text style={[font.body, { fontWeight: '600', width: 96 }]}>{s.move_label}</Text>
       <Text style={[font.small, { flex: 1 }]}>
         As {s.color} · {s.times} game{s.times > 1 ? 's' : ''} · you scored {pct(s.stats.score_pct)}
       </Text>
@@ -193,7 +193,7 @@ function GameRow({ g }: { g: RepertoireGame }) {
     <Pressable onPress={() => openGame(g.game_id, g.ply)} accessibilityRole="link" style={styles.row}>
       <View style={[styles.dot, { backgroundColor: l.color }]} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={font.small} numberOfLines={1}>
+        <Text style={[font.small, { color: colors.ink }]} numberOfLines={2}>
           {l.text(g)}
         </Text>
         <Text style={font.tiny} numberOfLines={1}>
@@ -218,14 +218,15 @@ const styles = StyleSheet.create({
   tileN: { fontSize: 28, fontWeight: '700' },
   devWrap: { gap: space(4) },
   links: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(1) },
-  link: { paddingVertical: space(1), paddingHorizontal: space(2), borderRadius: radius.sm, borderWidth: 1, borderColor: colors.line },
+  link: { minHeight: 40, justifyContent: 'center', paddingHorizontal: space(3.5), borderRadius: radius.sm, borderWidth: 1, borderColor: colors.line },
   linkText: { color: colors.accent, fontWeight: '600', fontSize: 13 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space(2),
+    minHeight: 52,
     paddingVertical: space(2),
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
   dot: { width: 10, height: 10, borderRadius: 5 },

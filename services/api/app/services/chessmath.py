@@ -96,17 +96,19 @@ def _stdev(xs: list[float]) -> float:
     return math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs))
 
 
-def game_accuracy(cps_white: list[int]) -> dict[str, float | None]:
-    """Accuracy per color from White-POV centipawn evals after every ply (mates as big centipawn values)."""
+def game_accuracy(cps_white: list[int], start_cp: int = START_CP_LICHESS, white_first: bool = True) -> dict[str, float | None]:
+    """Accuracy per color from White-POV centipawn evals after every ply (mates as big centipawn values).
+
+    `start_cp` and `white_first` describe the first position, for games that don't begin at the normal start."""
     if len(cps_white) < 2:
         return {"white": None, "black": None}
-    wins = [win_pct(c) for c in [START_CP_LICHESS, *cps_white]]
+    wins = [win_pct(c) for c in [start_cp, *cps_white]]
     size = max(2, min(8, len(cps_white) // 10))
     windows = [wins[:size]] * max(0, min(size, len(wins)) - 2) + [wins[i : i + size] for i in range(len(wins) - size + 1)]
     weights = [max(0.5, min(12.0, _stdev(w))) for w in windows]
     per: dict[str, list[tuple[float, float]]] = {"white": [], "black": []}
     for i in range(len(wins) - 1):
-        white = i % 2 == 0
+        white = (i % 2 == 0) == white_first
         before, after = (wins[i], wins[i + 1]) if white else (100 - wins[i], 100 - wins[i + 1])
         per["white" if white else "black"].append((move_accuracy(before, after), weights[i] if i < len(weights) else weights[-1]))
     out: dict[str, float | None] = {}
