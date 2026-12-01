@@ -45,7 +45,7 @@ export default function Privacy() {
       <Stack.Screen options={{ title: 'Privacy' }} />
       <Card>
         <Text style={font.title}>Privacy policy</Text>
-        <Text style={[font.small, { marginTop: space(1) }]}>Repertoire Coach · last updated 1 December 2026</Text>
+        <Text style={[font.small, { marginTop: space(1) }]}>ChessTwin · last updated 1 December 2026</Text>
       </Card>
       {SECTIONS.map(([title, body]) => (
         <Card key={title}>

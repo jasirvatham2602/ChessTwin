@@ -40,7 +40,7 @@ $site {
 EOF
 docker run --rm -v "$dir/caddy:/etc/caddy:ro" caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null
 mv "$dir/caddy/Caddyfile.new" "$dir/caddy/Caddyfile"
-printf 'CHESSAPP_USER_AGENT=RepertoireCoach (contact: %s)\n%s\n' "$contact" "$auth" > "$dir/app.env"
+printf 'CHESSAPP_USER_AGENT=ChessTwin (contact: %s)\n%s\n' "$contact" "$auth" > "$dir/app.env"
 echo "Saved."
 # Already running: restart with the new settings.
 if [ -n "$(docker ps -q --filter name=repertoire-web)" ]; then

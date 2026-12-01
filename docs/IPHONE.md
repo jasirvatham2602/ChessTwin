@@ -8,7 +8,7 @@ Works anywhere, without your Mac, once the site is deployed (see `APPSERVICE.md`
 
 1. Open the site in **Safari** and sign in.
 2. **Share → Add to Home Screen → Add**. If it offers **Open as Web App**, leave that on.
-3. Open **Repertoire** from the home screen. It may ask for the password once more, then remembers it for 90 days,
+3. Open **ChessTwin** from the home screen. It may ask for the password once more, then remembers it for 90 days,
    renewed while you use it.
 
 It updates whenever the site does, and needs an internet connection. To remove it, delete it like any app. Changing your password

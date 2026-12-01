@@ -378,7 +378,7 @@ def to_pgn(game: TwinGame, player: Player) -> str:
     g = chess.pgn.Game()
     h = g.headers
     h["Event"] = "Second chance" if game.source == "second_chance" else "Game against a twin"
-    h["Site"] = "Repertoire Coach"
+    h["Site"] = "ChessTwin"
     h["Date"] = game.created_at.strftime("%Y.%m.%d")
     h["Round"] = "-"
     h["White"], h["Black"] = (me, opp) if white else (opp, me)

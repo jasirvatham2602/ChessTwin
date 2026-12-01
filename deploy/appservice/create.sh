@@ -47,7 +47,7 @@ h = hashlib.scrypt(pw.encode(), salt=salt, n=2**15, r=8, p=1, maxmem=64 * 2**20,
 settings = {
     "CHESSAPP_SITE_PASSWORD_HASH": f"scrypt:{2**15}:8:1:{salt.hex()}:{h.hex()}",
     "CHESSAPP_SESSION_SECRET": secrets.token_urlsafe(32),
-    "CHESSAPP_USER_AGENT": "RepertoireCoach (contact: %s)" % os.environ["CONTACT"],
+    "CHESSAPP_USER_AGENT": "ChessTwin (contact: %s)" % os.environ["CONTACT"],
     "WEBSITES_ENABLE_APP_SERVICE_STORAGE": "true",   # permanent storage for backups
     "WEBSITES_PORT": "8000",
     "WEBSITES_CONTAINER_START_TIME_LIMIT": "600",

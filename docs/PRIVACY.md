@@ -1,4 +1,4 @@
-# Repertoire Coach: privacy policy
+# ChessTwin: privacy policy
 
 Last updated: 1 December 2026. The in-app version is under More → Privacy.
 

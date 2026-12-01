@@ -1,4 +1,4 @@
-# Repertoire Coach
+# ChessTwin
 
 Analyzes anyone's games from Lichess, Chess.com or a PGN file: what they play, how they score against what their ratings predict, which kinds of positions they handle well or badly compared with players at their rating, and a coach chat that answers questions from that evidence.
 

@@ -1,4 +1,4 @@
-// Typed client for the Repertoire Coach API. Types mirror services/api/app/schemas.py.
+// Typed client for the ChessTwin API. Types mirror services/api/app/schemas.py.
 
 import { Platform as RNPlatform } from 'react-native';
 

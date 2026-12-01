@@ -9,7 +9,7 @@ and restored at startup. A crash can lose up to the last 5 minutes.
 1. **Create a storage bucket** on huggingface.co, set to **private**.
 2. **Create a Space**: SDK **Docker**, blank template, hardware **CPU Basic**. Choose **private** unless you want the public to use it.
 3. **Attach the bucket** in the Space's settings, mounted at `/data`, read-write.
-4. In the Space's settings, add the variable `CHESSAPP_USER_AGENT`: something like `RepertoireCoach (contact: ...)`. Lichess asks API clients to identify themselves.
+4. In the Space's settings, add the variable `CHESSAPP_USER_AGENT`: something like `ChessTwin (contact: ...)`. Lichess asks API clients to identify themselves.
 5. Leave `OPENAI_API_KEY` unset for a public Space: anyone could spend your credit. To use it, add it as a **secret** and set a spending cap at OpenAI.
 
 ## Upload (first time and every update)

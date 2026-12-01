@@ -215,11 +215,11 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sign in · Repertoire Coach</title>
+<title>Sign in · ChessTwin</title>
 <meta name="theme-color" content="#F6F7F3">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Repertoire">
+<meta name="apple-mobile-web-app-title" content="ChessTwin">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
@@ -240,12 +240,12 @@ PAGE = """<!doctype html>
 <body>
 <main>
   <img src="/icon-192.png" alt="">
-  <h1>Repertoire Coach</h1>
+  <h1>ChessTwin</h1>
   <p>This site is private. Enter its password to continue.</p>
   {{error}}
   <form method="post" action="/login">
     <input type="hidden" name="next" value="{{next}}">
-    <input type="text" name="username" value="Repertoire Coach" autocomplete="username" hidden>
+    <input type="text" name="username" value="ChessTwin" autocomplete="username" hidden>
     <label for="password">Password</label>
     <input id="password" type="password" name="password" autocomplete="current-password" required autofocus>
     <button type="submit">Sign in</button>

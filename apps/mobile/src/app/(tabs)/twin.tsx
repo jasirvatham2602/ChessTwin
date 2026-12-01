@@ -356,7 +356,7 @@ function PlayTwin({ username, model, vs }: { username: string; model: TwinInfo |
     const keep = lines.filter((l) => /^\[(SetUp|FEN) /.test(l));
     const moves = lines.filter((l) => !l.startsWith('[')).join('\n').trim();
     const res = over ? (game.current.isCheckmate() ? (game.current.turn() === 'w' ? '0-1' : '1-0') : '1/2-1/2') : '*';
-    const head = [`[Event "Repertoire Coach: vs ${oppName}"]`, `[Date "${date}"]`, `[White "${white}"]`, `[Black "${black}"]`, `[Result "${res}"]`, ...keep];
+    const head = [`[Event "ChessTwin: vs ${oppName}"]`, `[Date "${date}"]`, `[White "${white}"]`, `[Black "${black}"]`, `[Result "${res}"]`, ...keep];
     return `${head.join('\n')}\n\n${moves.replace(/\s*\*$/, '')} ${res}`.trim();
   };
   const exportPgn = async () => {

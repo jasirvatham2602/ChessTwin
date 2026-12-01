@@ -1,5 +1,5 @@
 ---
-title: Repertoire Coach
+title: ChessTwin
 emoji: ♟️
 colorFrom: green
 colorTo: gray
@@ -8,7 +8,7 @@ app_port: 7860
 pinned: false
 ---
 
-# Repertoire Coach
+# ChessTwin
 
 Chess analysis app: the web app and its API in one Docker Space.
 

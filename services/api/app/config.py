@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     # Optional personal API token: raises Lichess's download speed. Never required.
     lichess_token: str | None = None
     # Lichess asks API clients to identify themselves.
-    user_agent: str = "RepertoireCoach/0.1 (portfolio project)"
+    user_agent: str = "ChessTwin/0.1 (portfolio project)"
 
     default_max_games: int = 1000
     # Seconds to wait after a 429 before retrying, as Lichess's API docs ask.

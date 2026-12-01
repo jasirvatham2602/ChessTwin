@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Repertoire Coach",
-  "short_name": "Repertoire",
+  "name": "ChessTwin",
+  "short_name": "ChessTwin",
   "description": "See what you play, how you score against your rating, and which positions you handle best and worst.",
   "start_url": "/",
   "scope": "/",
