@@ -10,6 +10,15 @@ export function loadItem(key: string): string | null {
   }
 }
 
+/** Forget everything this device keeps for an account (after it is deleted). */
+export function forgetAccount(account: string) {
+  try {
+    const store = globalThis.localStorage;
+    const keys = Array.from({ length: store?.length ?? 0 }, (_, i) => store.key(i)).filter((k): k is string => !!k && k.startsWith('repertoire-coach:') && k.split(':').includes(account));
+    keys.forEach((k) => store.removeItem(k));
+  } catch {}
+}
+
 export function saveItem(key: string, value: string | null) {
   try {
     if (value === null) globalThis.localStorage?.removeItem(key);

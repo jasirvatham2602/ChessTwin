@@ -1,37 +1,31 @@
+# Every push: the backend's tests, and the app's type check, clock rules and web build.
 name: CI
 on:
   push:
   pull_request:
-
+permissions:
+  contents: read
 jobs:
   api:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     defaults: { run: { working-directory: services/api } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends stockfish
       - run: pip install -r requirements-encoder.txt pytest
       - run: pytest -q
-
-  ml:
-    runs-on: ubuntu-latest
-    defaults: { run: { working-directory: ml } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -r requirements.txt
-      - run: pytest -q
-
   app:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults: { run: { working-directory: apps/mobile } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: apps/mobile/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: apps/mobile/package-lock.json }
       - run: npm ci
       - run: npx tsc --noEmit
-      - run: npx expo export --platform web --output-dir dist
+      - run: node scripts/check-clock.mjs
+      - run: EXPO_PUBLIC_API_URL= npx expo export --platform web --output-dir dist

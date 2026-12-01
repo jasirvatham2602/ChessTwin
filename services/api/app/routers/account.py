@@ -45,6 +45,10 @@ class Limiter:
             for k in keys:
                 self.tries.setdefault(k, []).append(t)
 
+    def full(self, key: str) -> bool:
+        with self.lock:
+            return sum(time.time() - x < self.window for x in self.tries.get(key, [])) >= self.limit
+
     def clear(self, *keys: str) -> None:
         with self.lock:
             for k in keys:
@@ -100,7 +104,8 @@ def _check_open(session: Session) -> None:
         raise HTTPException(503, "This server is full and isn't taking new accounts.")
     if daily_limit is None or daily_limit.limit != settings.max_sign_ups_per_day:
         daily_limit = Limiter(settings.max_sign_ups_per_day, 24 * 3600, "Too many new accounts today. Try again tomorrow.")
-    daily_limit.take("all")
+    if daily_limit.full("all"):
+        raise HTTPException(429, daily_limit.message)
 
 
 def claimable(session: Session) -> bool:
@@ -152,6 +157,7 @@ def sign_up(body: SignUp, request: Request, session: Db):
     _check_open(session)
     try:
         user, code = accounts.create_user(session, body.username, body.password, claim_unowned=invited)
+        daily_limit.take("all")  # counted only once there is an account
     except AccountError as exc:
         raise HTTPException(422, str(exc)) from exc
     return _signed_in(request, session, user, recovery_code=code)
@@ -258,6 +264,7 @@ def google_callback(request: Request, session: Db, state: str = "", code: str = 
         name = accounts.free_username(session, str(claims.get("given_name") or "player"))
         try:
             user, _ = accounts.create_user(session, name, google_sub=sub)
+            daily_limit.take("all")
         except AccountError:
             return back("failed")
     res = back(new=new)

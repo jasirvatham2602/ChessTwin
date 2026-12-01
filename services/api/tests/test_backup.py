@@ -206,3 +206,16 @@ def test_web_app_routes(tmp_path):
     for missing in ("/gone.js", "/players/x/nope", "/%2e%2e/secret.txt"):
         assert c.get(missing).status_code == 404
     assert c.post("/twin").status_code == 405
+
+
+def test_deleting_again_soon_waits_for_the_next_purge(env, monkeypatch):
+    b, con, bucket, _ = env
+    add(con, "ann")
+    b.after_delete()
+    add(con, "bob")
+    b.backup()
+    b.after_delete()
+    assert len(b.files()) == 2 and b._purge_pending  # not a full purge for every deletion
+    monkeypatch.setattr(backup_svc, "PURGE_EVERY_S", 0)
+    b.backup()  # the background thread, when it is due
+    assert len(b.files()) == 1 and not b._purge_pending

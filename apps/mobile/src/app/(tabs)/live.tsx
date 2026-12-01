@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Board } from '@/components/Board';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { ClockFace, IconAction, MoveList, Overlay, PlayerBar, PromotionPicker } from '@/components/play/live-ui';
-import { enqueue, loadDots, loadQueue, newId, PAGE_ID, retryQueued, saveDots, saveLive, scope, useFlush, useLive, useQueue, useSaved } from '@/components/play/store';
+import { loadLive, enqueue, loadDots, loadQueue, newId, PAGE_ID, retryQueued, saveDots, saveLive, scope, useFlush, useLive, useQueue, useSaved } from '@/components/play/store';
 import { Button, Empty } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, type Color } from '@/lib/api';
@@ -223,6 +223,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
         rated ? username : (cur.opponent.handle ?? username),
         {
           fen: chess.fen(),
+          seed: cur.id, // asking again (after a reload) gets the same move
           temperature: cur.mode === 'like' ? 1 : 0.3,
           ply: plyOf(cur.startFen ?? START_FEN) + ply,
           ...(clock ? { clock_ms: clock[twin], initial_s: clock.initialMs / 1000, increment_s: clock.incMs / 1000 } : {}),
@@ -415,7 +416,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
               />
               {over ? (
                 <IconAction icon="award" label="Result" onPress={() => setShowResult(true)} />
-              ) : net ? (
+              ) : net?.stopped ? (
                 <IconAction icon="x-circle" label="Abandon" hint="Abandon this game without saving it" danger onPress={() => setConfirm('abandon')} />
               ) : (
                 <IconAction icon="flag" label={started ? 'Resign' : 'Cancel'} hint={started ? 'Resign this game' : 'Cancel this game'} danger onPress={() => setConfirm(started ? 'resign' : 'abandon')} />
@@ -515,7 +516,8 @@ function ResultSheet({ s, g, discarded, onClose }: { s: string; g: LiveGame; dis
   const r = resultFor(g.outcome!, g.color);
   const again = () => {
     const color = g.startFen ? g.color : other(g.color); // a given position has a fixed side to play
-    saveLive(s, newGame(newId(), { color, opponent: g.opponent, mode: g.mode, tc: g.tc, startFen: g.startFen, source: g.source, sourceGameId: g.sourceGameId }, Date.now()));
+    // A game started meanwhile in another tab goes on: a rematch must never replace it.
+    saveLive(s, loadLive(s) ?? newGame(newId(), { color, opponent: g.opponent, mode: g.mode, tc: g.tc, startFen: g.startFen, source: g.source, sourceGameId: g.sourceGameId }, Date.now()));
   };
   return (
     <Overlay bottom onClose={onClose} label="Result">

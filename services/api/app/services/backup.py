@@ -17,6 +17,7 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +29,7 @@ log = logging.getLogger(__name__)
 NAME = re.compile(r"^chessapp-(\d{8})T\d{12}\.db\.gz$")
 KEEP_NEWEST = 5
 KEEP_DAYS = 7
+PURGE_EVERY_S = 600  # so that nobody can keep the server busy by deleting things
 
 
 class BackupError(RuntimeError):
@@ -50,6 +52,7 @@ class Backups:
         self._saved_version: int | None = None
         self._purge_pending = False
         self._last_name = ""
+        self._last_purge = float("-inf")
 
     def files(self) -> list[Path]:
         """Snapshots, newest first."""
@@ -97,6 +100,7 @@ class Backups:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=30)
+        self._last_purge = float("-inf")  # a purge that was waiting is done now
         self._try_backup()
         with self._lock:
             if self._watch:
@@ -117,9 +121,14 @@ class Backups:
     # Snapshots
 
     def after_delete(self) -> None:
-        """Replace all snapshots with one made after the deletion. Retried on schedule if it fails."""
+        """Replace all snapshots with one made after the deletion: at once, or within PURGE_EVERY_S of the last
+        time. Done by the background thread if it can't be now, and retried if it fails."""
         self._purge_pending = True
-        self._try_backup()
+        if self._purge_due():
+            self._try_backup()
+
+    def _purge_due(self) -> bool:
+        return self._purge_pending and time.monotonic() - self._last_purge >= PURGE_EVERY_S
 
     def backup(self, force: bool = False) -> Path | None:
         """Save a snapshot if anything changed since the last one."""
@@ -129,11 +138,12 @@ class Backups:
             # Changes whenever another connection commits. Read before the snapshot, so a commit during
             # the snapshot counts as a change next time.
             version = self._watch.execute("PRAGMA data_version").fetchone()[0]
-            purge = self._purge_pending
+            purge = self._purge_due()
             if version == self._saved_version and not purge and not force:
                 return None
             # Cleared before the snapshot: a deletion that lands during it sets this again and gets its own purge.
-            self._purge_pending = False
+            if purge:
+                self._purge_pending = False
             try:
                 out = self._write()
                 self._saved_version = version
@@ -141,6 +151,8 @@ class Backups:
             except BaseException:
                 self._purge_pending = self._purge_pending or purge
                 raise
+            if purge:
+                self._last_purge = time.monotonic()
             self.ok = True
             return out
 

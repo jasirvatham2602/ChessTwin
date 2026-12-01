@@ -32,8 +32,10 @@ log = logging.getLogger(__name__)
 
 MAX_GAMES = 500  # per player
 LIST_LIMIT = 100
-MAX_WAITING = 10  # analyses one account can have in line (with accounts on)
-ENGINE_TIME_S = 10.0  # per position, so a stuck engine can't block the line
+MAX_WAITING = 3  # analyses one account can have in line (with accounts on)
+ENGINE_TIME_S = 1.0  # per position at most, and GAME_TIME_S per game, so nobody can block the line
+GAME_TIME_S = 120.0
+MAX_GAMES_PER_USER = 1000
 PROGRESS_EVERY_S = 0.7
 # Win-chance points lost, as in the app's move labels.
 BLUNDER, MISTAKE_LOSS, INACCURACY = 15.0, 10.0, 5.0
@@ -159,6 +161,10 @@ def create(session: Session, player: Player, body: TwinGameIn) -> tuple[TwinGame
         return existing, False
     if (session.scalar(select(func.count(TwinGame.id)).where(TwinGame.player_id == player.id)) or 0) >= MAX_GAMES:
         raise GameError(f"You have {MAX_GAMES} saved games against twins, the most a player can hold. Delete some first.")
+    if player.user_id is not None:
+        owned = session.scalar(select(func.count(TwinGame.id)).join(Player, Player.id == TwinGame.player_id).where(Player.user_id == player.user_id))
+        if owned >= MAX_GAMES_PER_USER:
+            raise GameError(f"Your account has {MAX_GAMES_PER_USER} saved games against twins, the most it can hold. Delete some first.")
     if body.clocks_ms and len(body.clocks_ms) != len(body.moves):
         raise GameError("There must be one clock per move, or none at all.")
     if body.termination == "timeout" and body.time_control is None:
@@ -480,10 +486,10 @@ def run_analysis(game_id: int, command: list[str] | None = None, depth: int | No
             return
         s.expunge(game)
     try:
-        limit = chess.engine.Limit(depth=depth or settings.engine_depth, time=ENGINE_TIME_S)
+        limit = chess.engine.Limit(depth=depth or settings.engine_depth, time=min(ENGINE_TIME_S, GAME_TIME_S / max(1, game.plies)))
         evals: list[dict] = []
         told = time.monotonic()
-        with engine_svc.open_engine(command) as engine:
+        with engine_svc.ENGINE_LOCK, engine_svc.open_engine(command) as engine:
             for entry in engine_svc.evaluate_line(engine, [m[0] for m in game.moves], limit, game.start_fen):
                 evals.append(entry)
                 if time.monotonic() - told >= PROGRESS_EVERY_S:

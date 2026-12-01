@@ -8,6 +8,7 @@ import { Field, RecoveryCode } from '@/components/account-ui';
 import { Button, Card, ErrorBox, Note, Screen } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
+import { forgetAccount } from '@/lib/storage';
 import { colors, font, space } from '@/lib/theme';
 
 export default function Account() {
@@ -51,7 +52,7 @@ export default function Account() {
     },
   });
   const everywhere = useMutation({ mutationFn: api.signOutEverywhere, onSuccess: signedOut });
-  const del = useMutation({ mutationFn: () => api.deleteAccount(delName, delPw || undefined), onSuccess: signedOut });
+  const del = useMutation({ mutationFn: () => api.deleteAccount(delName, delPw || undefined), onSuccess: () => (forgetAccount(user?.username ?? ''), signedOut()) });
 
   if (!user) {
     return (

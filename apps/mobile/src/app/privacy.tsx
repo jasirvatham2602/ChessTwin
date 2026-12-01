@@ -9,7 +9,8 @@ const SECTIONS: [string, string][] = [
   [
     'What the app stores',
     'Public game records you ask it to import from Lichess or Chess.com, or PGN you paste: moves, clocks, ratings, results and opening names. ' +
-      'From those it stores engine evaluations, the statistics shown in the app, your drill results, your chess twins and your coach chats.',
+      'From those it stores engine evaluations, the statistics shown in the app, your drill results, your chess twins, the games you play against them (moves, clocks, results, analysis) and your coach chats. ' +
+      'A game in progress, or one not saved yet, is kept on your device.',
   ],
   [
     'Accounts',
@@ -31,9 +32,9 @@ const SECTIONS: [string, string][] = [
   ['What is not collected', 'No location, contacts, advertising identifiers, analytics or tracking.'],
   [
     'Deleting data',
-    "In the player menu (top left of every page), “Delete this player's data” removes every game, move and finding stored for that player from the server immediately. " +
-      'Deleting your account (Account page) removes everything in it. After either, the server\'s backups are replaced with ones made after the deletion. ' +
-      'A chat deleted on its own can stay in backups until they are replaced, normally within a week of use.',
+    "In the player menu (top left of every page), “Delete this player's data” removes every game, move, finding and twin game stored for that player from the server immediately. " +
+      'Deleting your account (Account page) removes everything in it. After either, the server\'s backups are replaced with ones made after the deletion, within ten minutes. ' +
+      'A chat or a game against a twin deleted on its own can stay in backups until they are replaced, normally within a week of use.',
   ],
   ['Contact', 'Questions about this policy: ask whoever runs the server you use.'],
 ];

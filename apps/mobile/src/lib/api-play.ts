@@ -105,6 +105,7 @@ export interface SecondChance {
 
 export interface TwinMoveRequest {
   fen: string;
+  seed?: string;
   temperature: number;
   ply: number;
   clock_ms?: number;

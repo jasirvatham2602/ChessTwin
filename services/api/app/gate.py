@@ -5,6 +5,7 @@ signed-in account. Requests that change something must come from this site's own
 """
 
 import json
+import time
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
@@ -16,6 +17,7 @@ from .web import API_PREFIXES
 
 COOKIE = "rc_account"
 MAX_AGE = accounts.SESSION_DAYS * 24 * 3600
+RATE = 300
 OPEN = {"/health", "/session"}
 
 
@@ -37,7 +39,7 @@ def is_public(path: str, method: str) -> bool:
 def body_limit(path: str) -> int:
     if path.startswith(("/auth/", "/me")):
         return 16_000
-    return 25_000_000 if path.endswith("/pgn") else 256_000
+    return 4_000_000 if path.endswith("/pgn") else 256_000
 
 
 def limited(receive, limit: int):
@@ -70,6 +72,7 @@ def same_site(headers: dict[str, str], public_url: str | None) -> bool:
 class AccountGate:
     def __init__(self, app, session_factory, behind_proxy: bool = False, public_url: str | None = None):
         self.app, self.factory, self.behind_proxy, self.public_url = app, session_factory, behind_proxy, public_url
+        self._minute, self._counts = 0, {}
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
@@ -99,6 +102,8 @@ class AccountGate:
                 scope["session_token"] = token
         if needs_user and scope["user_id"] is None and method != "OPTIONS":
             return await _json(send, 401, "Please sign in.")
+        if needs_user and not self._allow(scope["user_id"]):
+            return await _json(send, 429, "Too many requests. Wait a moment.")
         if not extended:
             return await self.app(scope, receive, send)
 
@@ -108,6 +113,14 @@ class AccountGate:
             await send(message)
 
         await self.app(scope, receive, send_renewed)
+
+    def _allow(self, user_id: int) -> bool:
+        """At most RATE requests a minute per account."""
+        minute = int(time.monotonic() // 60)
+        if minute != self._minute:
+            self._minute, self._counts = minute, {}
+        self._counts[user_id] = self._counts.get(user_id, 0) + 1
+        return self._counts[user_id] <= RATE
 
     def _lookup(self, token: str):
         with self.factory() as session:

@@ -8,7 +8,6 @@ from ..config import settings
 from ..db import get_session
 from ..models import Game, Player, TwinGame
 from ..schemas import TwinGameIn
-from ..services import backup
 from ..services import engine as engine_svc
 from ..services import twin_games as svc
 from .players import _player_or_404
@@ -63,7 +62,6 @@ def get_twin_game(username: str, game_id: GameId, session: DbSession) -> dict:
 def delete_twin_game(username: str, game_id: GameId, session: DbSession):
     session.delete(_game_or_404(session, _player_or_404(session, username), game_id))
     session.commit()
-    backup.after_delete()  # and from the backups
 
 
 @router.get("/twin-games/{game_id}/pgn", response_class=PlainTextResponse)

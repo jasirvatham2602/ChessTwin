@@ -225,9 +225,10 @@ class StudyPlanOut(BaseModel):
 
 
 class TwinMoveIn(BaseModel):
-    fen: str
+    fen: str = Field(max_length=100)
+    seed: str | None = Field(None, max_length=80)  # a game's id: makes the twin's choice repeatable
     # 1 = play like the player (sample from their move probabilities); lower = only their most likely moves.
-    temperature: float = 1.0
+    temperature: float = Field(1.0, ge=0, le=2, allow_inf_nan=False)
     # For a timed game: the mover's clock, so the twin thinks about as long as the player would.
     clock_ms: Milliseconds | None = None
     initial_s: float | None = Field(None, ge=0, le=86_400)

@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     max_sign_ups_per_day: int = 60
     max_running_jobs: int = 3  # imports and analyses, everyone together
     max_total_games: int = 100_000
+    max_games_per_user: int = 10_000
+    max_games_per_analysis: int = 100
+    max_pgn_bytes: int = 3_000_000
     # Google sign-in (optional): an OAuth client of type "Web application", and this site's own address.
     google_client_id: str | None = None
     google_client_secret: str | None = None

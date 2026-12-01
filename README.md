@@ -41,7 +41,7 @@ Portfolio project. Web, iOS and Android from one Expo codebase; Python backend.
 | `deploy/appservice` | The web app and API as one container on Azure App Service, built by GitHub, with accounts and backups (see `docs/APPSERVICE.md`) |
 | `deploy/azure` | The web app and API on one Azure virtual machine, with HTTPS, a shared password and backups (see `docs/AZURE.md`) |
 | `docs/` | `RELEASE.md` (deploy and app store steps), `PRIVACY.md` |
-| `.github/workflows/ci.yml` | API, ML and app checks on every push (also in `docs/github-ci.yml`) |
+| `.github/workflows/ci.yml` | API and app checks on every push |
 
 ## Run it
 

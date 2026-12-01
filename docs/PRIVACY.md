@@ -1,8 +1,8 @@
 # Repertoire Coach: privacy policy
 
-Last updated: 1 December 2026. The in-app version (Overview → Privacy policy) says the same thing.
+Last updated: 1 December 2026. The in-app version is under More → Privacy.
 
-**What the app stores.** Public game records you ask it to import from Lichess or Chess.com, or PGN you paste: moves, clocks, ratings, results and opening names. From those it stores engine evaluations, the statistics shown in the app, your drill results, your chess twins and your coach chats.
+**What the app stores.** Public game records you ask it to import from Lichess or Chess.com, or PGN you paste: moves, clocks, ratings, results and opening names. From those it stores engine evaluations, the statistics shown in the app, your drill results, your chess twins, the games you play against them (moves, clocks, results, analysis) and your coach chats. A game in progress, or one not saved yet, is kept on your device.
 
 **Accounts.** On servers with accounts, your username, a hashed password and recovery code, and when you signed up are stored. If you use Google, Google's id for your account is stored, and your first name is used once to suggest a username. Your email address is not asked for or stored. One cookie keeps you signed in. Each account sees only its own players, drills, twins and chats; whoever runs the server can see what it stores.
 
@@ -12,6 +12,6 @@ Last updated: 1 December 2026. The in-app version (Overview → Privacy policy) 
 
 **Not collected.** No location, contacts, advertising identifiers, analytics or tracking.
 
-**Deleting data.** On the Overview tab, "Delete this player's data" removes every game, move and finding stored for that player from the server immediately. Deleting your account (Account page) removes everything in it. After either, the server's backups are replaced with ones made after the deletion. A chat deleted on its own can stay in backups until they are replaced, normally within a week of use.
+**Deleting data.** In the player menu, "Delete this player's data" removes every game, move, finding and twin game stored for that player from the server immediately. Deleting your account (Account page) removes everything in it. After either, the server's backups are replaced with ones made after the deletion, within ten minutes. A chat or a game against a twin deleted on its own can stay in backups until they are replaced, normally within a week of use.
 
 **Contact.** [your contact email]

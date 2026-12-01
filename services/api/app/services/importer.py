@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -17,6 +17,7 @@ from .processing import SkipGame, process_lichess_game
 
 log = logging.getLogger(__name__)
 BATCH = 50
+MAX_PLIES = 600  # longer games are not real ones
 
 
 FETCHERS = {"lichess": lichess.iter_user_games, "chesscom": chesscom.iter_user_games}
@@ -51,12 +52,15 @@ def import_games(
     newest_ms = player.latest_game_ms or 0
     pending = 0
     # An account's storage is limited; a server without accounts is its owner's own business.
-    room = settings.max_games_per_player - len(existing) if player.user_id is not None else None
+    room = None
+    if player.user_id is not None:
+        owned = session.scalar(select(func.count(Game.id)).join(Player).where(Player.user_id == player.user_id))
+        room = min(settings.max_games_per_player - len(existing), settings.max_games_per_user - owned)
     for raw in games:
         if room is not None and stored >= room:
             break
         newest_ms = max(newest_ms, raw.get("endTime") or raw.get("createdAt") or 0)
-        if raw.get("id") in existing:
+        if raw.get("id") in existing or len((raw.get("moves") or "").split()) > MAX_PLIES:
             skipped += 1
             continue
         try:

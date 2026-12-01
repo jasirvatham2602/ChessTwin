@@ -9,6 +9,7 @@ Install Stockfish (macOS: `brew install stockfish`) or set CHESSAPP_STOCKFISH_PA
 
 import logging
 import shutil
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
@@ -23,6 +24,9 @@ from .insights import rebuild_insights
 from .processing import apply_evals
 
 log = logging.getLogger(__name__)
+
+
+ENGINE_LOCK = threading.Lock()  # one game at a time, whoever asked: small servers have one core
 
 
 class EngineUnavailable(RuntimeError):
@@ -113,12 +117,14 @@ def analyze_player(
     games = games_needing_analysis(session, player, max_games)
     if not games:
         return 0
-    limit = chess.engine.Limit(depth=depth or settings.engine_depth)
+    limit = chess.engine.Limit(depth=depth or settings.engine_depth, time=3.0)  # time: no position can stall the rest
     done = 0
     with open_engine(command) as engine:
         for game in games:
             moves = list(session.scalars(select(Move).where(Move.game_id == game.id).order_by(Move.ply)))
-            evals = evaluate_game(engine, [m.san for m in moves], limit)
+            session.commit()  # nothing open while waiting for the engine
+            with ENGINE_LOCK:
+                evals = evaluate_game(engine, [m.san for m in moves], limit)
             apply_evals(game, moves, evals, settings.opening_exit_ply)
             done += 1
             if progress:

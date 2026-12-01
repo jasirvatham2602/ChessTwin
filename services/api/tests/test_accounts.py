@@ -256,6 +256,8 @@ def test_old_players_can_be_claimed_with_the_old_site_password(site, monkeypatch
 
 def test_open_server_limits(site, monkeypatch):
     monkeypatch.setattr(settings, "max_sign_ups_per_day", 2)
+    for _ in range(3):  # failed tries don't use up the day's places
+        assert site().post("/auth/signup", json={"username": "x", "password": "x"}).status_code == 422
     for name in ("ann", "bob"):
         sign_up(site(), name)
     assert site().post("/auth/signup", json={"username": "cat", "password": PW}).status_code == 429
@@ -702,3 +704,36 @@ def test_the_apps_own_pages_are_not_blocked(site):
         pytest.skip("web app sources not here")
     names = {p.stem for p in pages.rglob("*.tsx")} - {"_layout", "index"}
     assert "account" in names and not names & API_PREFIXES
+
+
+def test_request_rate_is_limited_per_account(two, monkeypatch):
+    from app import gate
+
+    monkeypatch.setattr(gate, "RATE", 5)
+    _, ann, bob, _ = two
+    codes = [ann.get("/players").status_code for _ in range(12)]
+    assert 429 in codes and bob.get("/players").status_code == 200
+    assert ann.get("/session").status_code in (200, 404)  # signing out and the like still work
+
+
+def test_storage_and_upload_limits_per_account(site, monkeypatch):
+    c = site()
+    sign_up(c, "ann")
+    monkeypatch.setattr(settings, "max_games_per_user", 7)
+    c.post("/demo")
+    assert c.get("/players").json()[0]["games_stored"] == 7
+    assert c.post("/players/me/pgn", json={"pgn": "x" * 3_100_000}).status_code == 413
+    long = '[White "me"]\n[Black "x"]\n[Result "1/2-1/2"]\n\n' + " ".join(f"{i}. Nf3 Nf6 {i + 1}. Ng1 Ng8" for i in range(1, 400, 2)) + " 1/2-1/2"
+    assert c.post("/players/me/pgn", json={"pgn": long}).json()["stored"] == 0
+
+
+def test_one_analysis_at_a_time_on_the_server(two, monkeypatch):
+    from app.services import engine
+
+    site, ann, bob, _ = two
+    bob.post("/demo")
+    monkeypatch.setattr(engine, "engine_command", lambda: ["x"])
+    with site.factory() as s:
+        s.scalar(select(Player).where(Player.user_id == 1)).analysis_status = "running"
+        s.commit()
+    assert bob.post("/players/testplayer/analyze", json={"max_games": 2000}).status_code == 429

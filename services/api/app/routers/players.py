@@ -1,3 +1,6 @@
+import hashlib
+import threading
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -96,6 +99,8 @@ FilterDep = Annotated[stats.Filters, Depends(_filters)]
 # Profile and validation take seconds to compute and only change when the findings are rebuilt
 # (after an import or engine analysis), so keep the latest result per player.
 _CACHE: dict[tuple[int, str], tuple[tuple, object]] = {}
+_CACHE_LOCKS: dict[tuple[int, str], threading.Lock] = defaultdict(threading.Lock)
+_pgn_lock = threading.Lock()  # one upload at a time: parsing and storing a big one takes a while
 
 
 def _cached(session: Session, player: Player, kind: str, compute):
@@ -107,9 +112,14 @@ def _cached(session: Session, player: Player, kind: str, compute):
     hit = _CACHE.get((player.id, kind))
     if hit and hit[0] == stamp:
         return hit[1]
-    result = compute()
-    _CACHE[(player.id, kind)] = (stamp, result)
-    return result
+    session.commit()  # don't hold a database connection while waiting
+    with _CACHE_LOCKS[(player.id, kind)]:  # several requests for the same thing: compute it once
+        hit = _CACHE.get((player.id, kind))
+        if hit and hit[0] == stamp:
+            return hit[1]
+        result = compute()
+        _CACHE[(player.id, kind)] = (stamp, result)
+        return result
 
 
 def _player_out(session: Session, player: Player) -> PlayerOut:
@@ -192,10 +202,16 @@ def start_import(
 @router.post("/{username}/pgn", response_model=PgnImportOut)
 def upload_pgn(username: str, body: PgnUpload, session: DbSession):
     """Import games from PGN text. `username` is the player's name as it appears in the PGN headers."""
-    if len(body.pgn) > 20_000_000:
-        raise HTTPException(413, "PGN too large (20 MB max per upload)")
+    limit = settings.max_pgn_bytes if settings.accounts else 20_000_000
+    if len(body.pgn) > limit:
+        raise HTTPException(413, f"PGN too large ({limit // 1_000_000} MB max per upload)")
     check_room(session, username)
-    player, stored, skipped = import_pgn_text(session, username, body.pgn)
+    if not _pgn_lock.acquire(blocking=False):
+        raise HTTPException(429, "Someone else is uploading. Try again in a moment.")
+    try:
+        player, stored, skipped = import_pgn_text(session, username, body.pgn)
+    finally:
+        _pgn_lock.release()
     if stored == 0 and skipped == 0:
         raise HTTPException(422, "No games found in that PGN.")
     if stored and twin_svc.policy_available():
@@ -212,10 +228,16 @@ def start_analysis(username: str, body: AnalyzeRequest, background: BackgroundTa
     except engine_svc.EngineUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     check_room(session, username)
+    max_games = max(1, min(body.max_games, 2000))
+    if settings.accounts:
+        max_games = min(max_games, settings.max_games_per_analysis)
+        others = select(func.count(Player.id)).where(Player.analysis_status == "running", Player.id != player.id)
+        if session.scalar(others):
+            raise HTTPException(429, "The engine is analyzing someone else's games. Try again in a few minutes.")
     if player.analysis_status != "running":
         player.analysis_status = "running"
         session.commit()
-        background.add_task(engine_svc.run_analysis, session_for(player.user_id), player.handle, max(1, min(body.max_games, 2000)))
+        background.add_task(engine_svc.run_analysis, session_for(player.user_id), player.handle, max_games)
     return _player_out(session, player)
 
 
@@ -468,7 +490,9 @@ def twin_move(username: str, body: TwinMoveIn, session: DbSession) -> dict:
     if body.generic:
         row, rating = None, body.rating or rating
     try:
-        out = twin_svc.choose(row, body.fen, rating, max(0.0, min(body.temperature, 2.0)))
+        # The same game and position always get the same answer, so asking again can't fish for a better one.
+        seed = int.from_bytes(hashlib.sha256(f"{player.id}|{body.seed}|{body.fen}".encode()).digest()[:8]) if body.seed else None
+        out = twin_svc.choose(row, body.fen, rating, body.temperature, seed)
         think = think_svc.think_ms(
             None if body.generic else think_svc.habits(session, player),
             body.fen,
