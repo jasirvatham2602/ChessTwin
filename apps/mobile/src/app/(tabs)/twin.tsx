@@ -126,6 +126,12 @@ function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | 
               {model.safety.network_pct}%, so your twin was tuned to match you.
             </Text>
           )}
+          {model.engine_check && (
+            <Text style={[font.tiny, { color: colors.sidebarMuted, marginTop: space(1) }]}>
+              Engine check: Stockfish looks at your twin&apos;s likely moves before it plays. Without it, {model.engine_check.before_blunder_pct}% of its
+              moves would be blunders; with it, {model.engine_check.after_blunder_pct}%. You blundered in {model.engine_check.player_blunder_pct}% of the same positions.
+            </Text>
+          )}
           <Pressable onPress={onTrain} disabled={running} accessibilityRole="button">
             <Text style={{ color: colors.lime, fontWeight: '700', marginTop: space(1) }}>{running ? step ?? 'Retraining…' : 'Retrain with my latest games →'}</Text>
           </Pressable>

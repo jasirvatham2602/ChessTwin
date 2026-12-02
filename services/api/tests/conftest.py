@@ -12,6 +12,7 @@ from app.config import Settings, settings
 # load the real models or touch the real database. This has to run before app.db creates its engine.
 for _name, _field in Settings.model_fields.items():
     setattr(settings, _name, _field.get_default(call_default_factory=True))
+settings.twin_engine_check = False  # real Stockfish would make every twin test slow; tests/test_twin.py turns it on
 settings.database_url = f"sqlite:///{Path(tempfile.mkdtemp()) / 'unused.db'}"
 
 from app import db as db_module

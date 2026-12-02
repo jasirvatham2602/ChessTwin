@@ -494,7 +494,7 @@ def twin_move(username: str, body: TwinMoveIn, session: DbSession) -> dict:
     try:
         # The same game and position always get the same answer, so asking again can't fish for a better one.
         seed = int.from_bytes(hashlib.sha256(f"{player.id}|{body.seed}|{body.fen}".encode()).digest()[:8]) if body.seed else None
-        out = twin_svc.choose(row, body.fen, rating, body.temperature, seed)
+        out = twin_svc.choose(row, body.fen, rating, body.temperature, seed, clock_ms=body.clock_ms)
         think = think_svc.think_ms(
             None if body.generic else think_svc.habits(session, player),
             body.fen,

@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     stockfish_path: str | None = None
     engine_depth: int = 12
     engine_threads: int = 1
+    # Stockfish checks the twin's candidate moves before it plays, so it doesn't hang pieces the player wouldn't.
+    twin_engine_check: bool = True
 
     # Trained position encoder (ONNX, from ml/). Enables "compared with players at your rating" cards.
     encoder_path: str | None = None

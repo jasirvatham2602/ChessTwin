@@ -36,13 +36,14 @@ from functools import lru_cache
 from pathlib import Path
 
 import chess
+import chess.engine
 import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Game, Move, Player, TwinModel
-from . import blunder
+from . import blunder, twin_check
 from .peer import encode_board, encode_rating
 from .twin_features import N_TRAITS, TRAITS, move_features, phase
 
@@ -267,6 +268,41 @@ def _calibrate_safety(boards: list[chess.Board], d: _Data, rows: np.ndarray, pro
     return out
 
 
+def _calibrate_engine(boards: list[chess.Board], d: _Data, rows: np.ndarray, probs: np.ndarray, safety: dict) -> dict | None:
+    """Learn the engine check's factors on held-out games (see twin_check). None without Stockfish."""
+    from .engine import EngineUnavailable, open_engine
+
+    if not settings.twin_engine_check:
+        return None
+    rng = np.random.default_rng(1)
+    pick = np.sort(rng.choice(len(rows), size=min(twin_check.CALIBRATION_POSITIONS, len(rows)), replace=False)) if len(rows) else []
+    samples, true_blunders = [], 0
+    try:
+        with open_engine() as eng:
+            eng.configure({"Hash": 32})
+            for k in pick:
+                i = rows[k]
+                moves, target = d.moves[i], int(d.target[i])
+                p = probs[k, : len(moves)] * _safety_scale(np.array(blunder.losses(boards[i], moves)), safety)
+                p = p / p.sum()
+                cands = twin_check.candidates(p)
+                found = twin_check.losses(eng, boards[i], moves, list(dict.fromkeys([*cands, target])))
+                if target not in found:
+                    continue
+                true_blunders += twin_check.band(found[target]) == "blunder"
+                checked = {j: found[j] for j in cands if j in found}
+                samples.append((p, twin_check.bands_of(len(moves), checked), twin_check.band(found[target]) if target in checked else "unchecked"))
+    except (EngineUnavailable, OSError, chess.engine.EngineError) as exc:
+        log.info("twin engine check not calibrated: %s", exc)
+        return None
+    if len(samples) < 30:
+        return None
+    out = twin_check.calibrate(samples)
+    out["player_any_blunder_pct"] = round(100 * true_blunders / len(samples), 2)
+    out["nodes"] = twin_check.NODES
+    return out
+
+
 def train(session: Session, player: Player) -> TwinModel:
     with _train_lock:  # training takes several hundred MB: one at a time, others wait their turn
         return _train(session, player)
@@ -323,6 +359,8 @@ def _train(session: Session, player: Player) -> TwinModel:
     covered = sum(1 for i in test if d.keys[i] in book)
     _status[player.id] = {"state": "running", "step": "Learning how often you give material away"}
     safety = _calibrate_safety(boards, d, test, p_twin) if len(test) else dict(DEFAULT_SAFETY)
+    _status[player.id] = {"state": "running", "step": "Checking your twin's mistakes against Stockfish"}
+    engine_check = _calibrate_engine(boards, d, test, p_twin, safety) if len(test) else None
 
     def avg_prob(p: np.ndarray) -> float:
         return round(100 * math.exp(float(np.log(p[np.arange(len(test)), d.target[test]] + 1e-9).mean())), 1) if len(test) else 0.0
@@ -402,6 +440,7 @@ def _train(session: Session, player: Player) -> TwinModel:
         "evolution": evolution,
         "signature": signature,
         "safety": safety,
+        "engine_check": engine_check,
     }
     with _lock:
         row = session.scalar(select(TwinModel).where(TwinModel.player_id == player.id))
@@ -521,12 +560,30 @@ def predict(model: TwinModel | None, fen: str, rating: int) -> dict:
     }
 
 
-def choose(model: TwinModel | None, fen: str, rating: int, temperature: float = 1.0, seed: int | None = None) -> dict:
-    """Sample the twin's move: likely moves most often, unusual ones sometimes, the way people play."""
+def choose(
+    model: TwinModel | None, fen: str, rating: int, temperature: float = 1.0, seed: int | None = None, engine: bool = True, clock_ms: int | None = None
+) -> dict:
+    """Sample the twin's move: likely moves most often, unusual ones sometimes, the way people play.
+
+    With Stockfish available, the likely candidates are checked first, so the twin makes mistakes as often and as
+    big as the player does instead of losing its queen to a tactic the network can't see (twin_check)."""
     pred = predict(model, fen, rating)
     if pred["game_over"]:
         return pred
     moves = pred["moves"]
+    checked = False
+    if engine and settings.twin_engine_check and len(moves) > 1:
+        board = chess.Board(fen)
+        legal = [chess.Move.from_uci(m["uci"]) for m in moves]
+        p = np.array([m["pct"] for m in moves], dtype=np.float64) + 1e-9
+        factors = (((model.metrics or {}).get("engine_check") or {}).get("factors") if model is not None else None)
+        nodes = twin_check.LOW_CLOCK_NODES if clock_ms is not None and clock_ms < twin_check.LOW_CLOCK_MS else None
+        result = twin_check.check(board, legal, p / p.sum(), factors, nodes)
+        if result is not None:
+            q, _ = result
+            moves = [{**m, "pct": round(100 * float(x), 1)} for m, x in zip(moves, q, strict=True)]
+            moves.sort(key=lambda m: -m["pct"])
+            checked = True
     if temperature <= 0.05:
         pick = 0
     else:
@@ -539,6 +596,7 @@ def choose(model: TwinModel | None, fen: str, rating: int, temperature: float = 
         "game_over": False,
         "move": chosen,
         "top": moves[:5],
+        "engine_checked": checked,
         "fen_after": board.fen(),
         "game_over_after": board.is_game_over(),
         "result": board.result() if board.is_game_over() else None,

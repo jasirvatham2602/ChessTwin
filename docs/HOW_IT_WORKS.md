@@ -8,7 +8,8 @@ Back to the [README](../README.md).
 2. **Personal layer.** One weight per move trait (captures, checks, retreats, which piece moves in which phase…) is fine-tuned on your moves on top of the network's scores.
 3. **Opening memory.** It remembers the moves you chose in positions you've reached before.
 4. **Blunder check.** The network can't calculate, so it overrates moves that simply hang material: for one 2386-rated player it put 13% of its probability on them, while the player makes one in under 1% of moves. A short capture search (`app/services/blunder.py`) finds those moves, and each twin learns from held-out games how often its player really gives material away, then scales them to match.
-5. **Honest check.** Your newest 15% of games are held out to measure how often the twin predicts your actual move, compared with the generic network.
+5. **Engine check.** The capture search can't see a queen lost to a fork, a pin or a mating threat, and sampling from the network's long tail of unlikely moves adds more of those. So before the twin plays, Stockfish (30,000 nodes, about a quarter of a second) scores its likely candidate moves in win-chance points (`app/services/twin_check.py`). Each candidate is weighted by how often the player makes a move that costs that much: under 10 points, a 10–25 point mistake, a 25+ point blunder, or an unchecked unlikely move. The weights are learned per player on 300 held-out positions, so a player who blunders more keeps a twin that blunders more. Without Stockfish, the twin plays as before.
+6. **Honest check.** Your newest 15% of games are held out to measure how often the twin predicts your actual move, compared with the generic network.
 
 **Playing other twins.** Every player you have imported can have a twin (`GET /players/-/twins` lists them). On the twin page, pick whose twin to play; in **Opponent prep**, "Spar against X's twin" opens a game against your next opponent's style, and "Watch your twin play theirs" plays the two twins against each other.
 
@@ -18,6 +19,20 @@ On real Lichess players (from the same month's database):
 | --- | --- | --- | --- |
 | 2386-rated, 504 games | 25,256 | 23.4% | **29.3%** |
 | 2054-rated, 412 games | 15,030 | 36.3% | **39.7%** |
+
+**What the engine check changed**, on two real players' held-out games (300 positions each, analysed with Stockfish; "blunder" means losing 25 or more win-chance points). Each figure is the share of moves that fall into that band:
+
+| | Chess.com, about 1700 | Lichess, about 1900 |
+| --- | --- | --- |
+| Player's own blunders | 3.3% | 3.3% |
+| Twin before the engine check | 9.1% | 6.7% |
+| Twin with the engine check | **3.7%** | **2.7%** |
+| Player's own mistakes (10–25 points) | 5.7% | 7.7% |
+| Twin before / with the check | 10.6% / **4.9%** | 11.8% / **6.4%** |
+| Exact move predicted, before / with | 42.3% / **47.0%** | 45.0% / 45.0% |
+| Average probability given to the move played, before / with | 14.1% / **16.1%** | 15.1% / **16.1%** |
+
+The check's weights were learned on half of the positions and measured on the other half. Before it, the twin blundered two to three times as often as the player; with it, about as often. Two players is a first result, not an average.
 
 An earlier design fine-tuned a 0.5M-parameter layer on the network's position embedding. It gained only about 1 point on these players, so it was replaced by the design above (see `services/api/app/services/twin.py`).
 

@@ -463,6 +463,15 @@ export interface TwinInfo {
   signature: TwinSignature[];
   /** How often the player gives material away vs. what the raw network predicted (older twins lack this). */
   safety?: { f1: number; f3: number; played_pct: number; network_pct: number };
+  /** Stockfish check of the twin's moves, learned on held-out games (null without Stockfish; older twins lack it). */
+  engine_check?: {
+    factors: { ok: number; mistake: number; blunder: number; unchecked: number };
+    positions: number;
+    player_blunder_pct: number;
+    player_any_blunder_pct: number;
+    before_blunder_pct: number;
+    after_blunder_pct: number;
+  } | null;
 }
 
 export interface TwinState {

@@ -189,3 +189,69 @@ def test_twin_rarely_hangs_its_queen(session, loaded, with_policy):
     raw = {m["san"]: m["pct"] for m in twin.predict(row, fen, 1500)["moves"]}
     assert scaled["Qh2+"] < raw["Qh2+"] / 5 + 0.2
     assert abs(sum(scaled.values()) - 100) < 1
+
+
+FAKE_ENGINE = [sys.executable, str(Path(__file__).parent / "fake_uci.py")]
+
+
+@pytest.fixture()
+def fake_engine(monkeypatch):
+    from app.services import twin_check
+
+    monkeypatch.setattr(settings, "stockfish_path", FAKE_ENGINE)
+    monkeypatch.setattr(settings, "twin_engine_check", True)
+    monkeypatch.setattr(twin_check, "NODES", 1)
+    yield
+
+
+def test_engine_check_catches_what_the_capture_search_cannot(fake_engine):
+    import numpy as np
+
+    from app.services import twin_check
+
+    # 20...Qh2+ gives the queen away: even if the network loves it, the checked twin rarely plays it.
+    b = chess.Board("5rk1/ppp1npp1/3q3p/3p4/PP1P4/2PB3P/2Q2PP1/4R1K1 b - - 0 20")
+    moves = list(b.legal_moves)
+    qh2 = next(i for i, m in enumerate(moves) if b.san(m) == "Qh2+")
+    p = np.full(len(moves), 0.5 / (len(moves) - 1))
+    p[qh2] = 0.5
+    q, found = twin_check.check(b, moves, p, None)
+    assert twin_check.band(found[qh2]) == "blunder"
+    assert q[qh2] < 0.2 and abs(q.sum() - 1) < 1e-9  # from 0.5
+    # A twin whose player blunders that often keeps the move.
+    q2, _ = twin_check.check(b, moves, p, {"ok": 1.0, "mistake": 1.0, "blunder": 1.0, "unchecked": 1.0})
+    assert q2[qh2] > 0.4
+
+
+def test_engine_check_learns_the_players_own_rate():
+    import numpy as np
+
+    from app.services import twin_check
+
+    bands = np.array(["ok", "ok", "blunder", "unchecked"], dtype=object)
+    p = np.array([0.5, 0.25, 0.2, 0.05])
+    careful = twin_check.calibrate([(p, bands, "ok")] * 200)
+    assert careful["factors"]["blunder"] < 0.05 and careful["after_blunder_pct"] < 1 < careful["before_blunder_pct"] == 20
+    wild = twin_check.calibrate([(p, bands, "blunder" if k % 5 == 0 else "ok") for k in range(200)])
+    assert abs(wild["after_blunder_pct"] - 20) < 2 and wild["factors"]["blunder"] > 0.5
+
+
+def test_trained_twin_plays_engine_checked_moves(session, loaded, with_policy, fake_engine):
+    row = twin.train(session, loaded)
+    check = row.metrics["engine_check"]
+    assert check and check["positions"] >= 30 and set(check["factors"]) == {"ok", "mistake", "blunder", "unchecked"}
+    fen = "5rk1/ppp1npp1/3q3p/3p4/PP1P4/2PB3P/2Q2PP1/4R1K1 b - - 0 20"
+    picks = [twin.choose(row, fen, 1500, seed=s) for s in range(30)]
+    assert all(c["engine_checked"] for c in picks)
+    assert sum(c["move"]["san"] == "Qh2+" for c in picks) <= 2
+
+
+def test_twin_still_plays_without_an_engine(session, loaded, with_policy, monkeypatch):
+    from app.services import twin_check
+
+    monkeypatch.setattr(settings, "stockfish_path", "/nonexistent/stockfish")
+    monkeypatch.setattr(settings, "twin_engine_check", True)
+    row = twin.train(session, loaded)
+    assert row.metrics["engine_check"] is None
+    c = twin.choose(row, chess.Board().fen(), 1500, seed=1)
+    assert c["move"] and c["engine_checked"] is False

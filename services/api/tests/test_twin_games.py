@@ -521,7 +521,7 @@ def test_twin_move_api(ann, monkeypatch):
     from app.services import twin
 
     real = twin.choose
-    monkeypatch.setattr(twin, "choose", lambda model, fen, rating, *a: seen.update(model=model, rating=rating) or real(model, fen, rating, *a))
+    monkeypatch.setattr(twin, "choose", lambda model, fen, rating, *a, **k: seen.update(model=model, rating=rating) or real(model, fen, rating, *a, **k))
     r = ann.post(f"{P}/twin/move", json={"fen": BOARD, "generic": True, "rating": 1234, "clock_ms": 60000, "initial_s": 60}).json()
     assert seen == {"model": None, "rating": 1234} and r["trained"] is False and r["think_ms"] >= 250
     for bad in ({"rating": 9}, {"clock_ms": "x"}, {"ply": -1}, {"fen": "nonsense"}):
