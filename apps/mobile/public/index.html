@@ -8,12 +8,20 @@
     <!-- Installable on a phone's home screen (Safari: Share, Add to Home Screen). Icons and manifest are in public/. -->
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" content="#F6F7F3" />
+    <meta name="theme-color" content="#FAF8F2" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ChessTwin" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+    <style>
+      @font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url(/fonts/Inter_400Regular.ttf); }
+      @font-face { font-family: Inter; font-weight: 500; font-display: swap; src: url(/fonts/Inter_500Medium.ttf); }
+      @font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url(/fonts/Inter_600SemiBold.ttf); }
+      @font-face { font-family: Inter; font-weight: 700 900; font-display: swap; src: url(/fonts/Inter_700Bold.ttf); }
+      @font-face { font-family: 'Instrument Serif'; font-display: swap; src: url(/fonts/InstrumentSerif_400Regular.ttf); }
+      @font-face { font-family: 'JetBrains Mono'; font-display: swap; src: url(/fonts/JetBrainsMono_500Medium.ttf); }
+    </style>
     <style id="expo-reset">
       /* These styles make the body full-height */
       html,
@@ -23,7 +31,7 @@
       /* These styles disable body scrolling if you are using <ScrollView> */
       body {
         overflow: hidden;
-        background: #f6f7f3;
+        background: var(--c-bg, #faf8f2);
         overscroll-behavior: none;
       }
       /* These styles make the root element full-height */

@@ -9,8 +9,9 @@ const SECTIONS: [string, string][] = [
   [
     'What the app stores',
     'Public game records you ask it to import from Lichess or Chess.com, or PGN you paste: moves, clocks, ratings, results and opening names. ' +
-      'From those it stores engine evaluations, the statistics shown in the app, your drill results, your chess twins, the games you play against them (moves, clocks, results, analysis) and your coach chats. ' +
-      'A game in progress, or one not saved yet, is kept on your device.',
+      'From those it stores engine evaluations, the statistics shown in the app, your drill results, after-game debriefs, the openings you choose for your repertoire, tournament folders, homework and notes, your chess twins, the games you play against them (moves, clocks, results, analysis) and your coach chats. ' +
+      'A game in progress, or one not saved yet, is kept on your device. Where nobody signs in, the browser also keeps a copy of the app and of opening pages you have opened, so that they work offline. In the endgame trainer, positions with 5 to 7 pieces are sent to Lichess’s public tablebase to look up their result, without your name. ' +
+      'If you turn debriefs on, the server asks that site for your finished games every few minutes until you turn them off.',
   ],
   [
     'Accounts',
@@ -25,7 +26,7 @@ const SECTIONS: [string, string][] = [
   ],
   [
     'The coach chat',
-    'If the server has an AI provider configured, your questions and statistics about the analyzed games are sent to that provider (OpenAI) to write answers, ' +
+    'If the server has an AI provider configured, your questions, the goals you saved, statistics about the analyzed games and positions from them are sent to that provider (OpenAI) to write answers, ' +
       'and only after you agree in the app. Nothing else is sent. The provider\'s own privacy terms apply to that data. ' +
       'Your chats are saved so you can return to them; delete any of them on the Coach page.',
   ],

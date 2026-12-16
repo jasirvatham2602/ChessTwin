@@ -87,6 +87,14 @@ def import_games(
     return stored, skipped
 
 
+def choose_speeds(player: Player, speeds: list[str]) -> None:
+    """Remember which speeds to import. If a new one is added, the next sync looks through older games again."""
+    had, now = set(player.speeds or []), set(speeds)
+    if had and not (now and now <= had):
+        player.latest_game_ms = None
+    player.speeds = sorted(now) or None
+
+
 def run_import(
     session_factory: Callable[[], Session],
     username: str,
@@ -94,6 +102,7 @@ def run_import(
     perf_types: list[str] | None = None,
     fetch: Callable[..., Iterable[dict[str, Any]]] | None = None,
     queue_twin: bool = False,
+    older: bool = False,
 ) -> None:
     """Background job entry point. Incremental: only games newer than the last import are fetched."""
     session = session_factory()
@@ -110,10 +119,13 @@ def run_import(
         games = fetch(
             player.username,
             max_games=max_games or settings.default_max_games,
-            since_ms=player.latest_game_ms,
+            since_ms=None if older else player.latest_game_ms,
             perf_types=perf_types,
         )
+        before = player.latest_game_ms
         import_games(session, player, games)
+        if older and perf_types:  # only some speeds were fetched, so newer games at the others may still be missing
+            player.latest_game_ms = before
         rebuild_insights(session, player)
         player.import_status = "done"
         player.last_synced_at = datetime.now(UTC).replace(tzinfo=None)
@@ -124,6 +136,7 @@ def run_import(
             from . import twin
 
             twin.enqueue(player.id)
+        _analyze_new(session_factory, session, player)
     except Exception as exc:  # report any failure on the player row for the app to show
         session.rollback()
         log.exception("import failed for %s", username)
@@ -134,6 +147,21 @@ def run_import(
             session.commit()
     finally:
         session.close()
+
+
+def _analyze_new(session_factory, session: Session, player: Player) -> None:
+    """Most findings and all drills need engine analysis, so don't leave it to a button people may not notice."""
+    from . import engine
+
+    if settings.accounts or settings.auto_analyze_games <= 0 or player.analysis_status == "running":
+        return
+    try:
+        engine.engine_command()
+    except engine.EngineUnavailable:
+        return
+    handle = player.handle
+    session.commit()
+    engine.run_analysis(session_factory, handle, settings.auto_analyze_games)  # reports its own failures
 
 
 def _twin_possible() -> bool:

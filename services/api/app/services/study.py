@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import DrillAttempt, Game, Move, Player
+from . import mistakes
 from .chessmath import START_KEY
 from .insights import get_insights
 from .stats import exit_eval_summary
@@ -192,6 +193,34 @@ def drill_summary(session: Session, player: Player) -> dict:
     }
 
 
+def drill_out(m: Move, g: Game, st: dict | None = None) -> dict | None:
+    """One costly move as a position to solve again."""
+    board = chess.Board(f"{m.fen_before} 0 1")
+    try:
+        best = chess.Move.from_uci(m.best_uci)
+        if best not in board.legal_moves:
+            return None
+        best_san = board.san(best)
+    except ValueError:
+        return None
+    return {
+        "game_id": g.id,
+        "ply": m.ply,
+        "fen": board.fen(),
+        "color": g.color,
+        "played_san": m.san,
+        "played_uci": m.uci,
+        "best_uci": m.best_uci,
+        "best_san": best_san,
+        "win_pct_loss": round(m.win_pct_loss, 1),
+        "opponent": g.opp_name,
+        "date": g.played_at.date().isoformat(),
+        "opening": g.opening_name,
+        "status": "review" if st else "new",
+        "box": st["box"] if st else 0,
+    }
+
+
 def drills(session: Session, player: Player, dimension: str | None = None, value: str | None = None, limit: int = 20) -> list[dict]:
     q = _drill_query(player)
     if dimension == "time_pressure":
@@ -200,11 +229,12 @@ def drills(session: Session, player: Player, dimension: str | None = None, value
         q = q.where(Move.position_cluster == int(value))
     elif dimension in ("phase", "structure", "tension") and value is not None:
         q = q.where(getattr(Move, dimension) == value)
+    names = mistakes.named(session, player) if dimension == "concept" else {}
     progress = drill_progress(session, player)
     now = _now()
     due, new, seen = [], [], set()
     for m, g in session.execute(q.order_by(Move.win_pct_loss.desc())).all():
-        if g.id in seen:
+        if g.id in seen or (dimension == "concept" and names.get((g.id, m.ply), ("",))[0] != value):
             continue
         seen.add(g.id)
         st = progress.get((g.id, m.ply))
@@ -215,32 +245,40 @@ def drills(session: Session, player: Player, dimension: str | None = None, value
     due.sort(key=lambda x: x[2]["due"])
     out = []
     for m, g, st in due + new:
-        board = chess.Board(f"{m.fen_before} 0 1")
-        try:
-            best = chess.Move.from_uci(m.best_uci)
-            if best not in board.legal_moves:
-                continue
-            best_san = board.san(best)
-        except ValueError:
-            continue
-        out.append(
-            {
-                "game_id": g.id,
-                "ply": m.ply,
-                "fen": board.fen(),
-                "color": g.color,
-                "played_san": m.san,
-                "played_uci": m.uci,
-                "best_uci": m.best_uci,
-                "best_san": best_san,
-                "win_pct_loss": round(m.win_pct_loss, 1),
-                "opponent": g.opp_name,
-                "date": g.played_at.date().isoformat(),
-                "opening": g.opening_name,
-                "status": "review" if st else "new",
-                "box": st["box"] if st else 0,
-            }
-        )
+        d = drill_out(m, g, st)
+        if d:
+            out.append(d)
         if len(out) >= limit:
             break
     return out
+
+
+KINDS = ("tactics", "endgame", "positional", "opening")
+
+
+def balanced(session: Session, player: Player, limit: int) -> list[dict]:
+    """A session that mixes the parts of the game: what is due first, then one of each kind in turn."""
+    names = mistakes.named(session, player)
+    phases = dict(((g, p), ph) for g, p, ph in session.execute(
+        select(Move.game_id, Move.ply, Move.phase).join(Game, Game.id == Move.game_id)
+        .where(Game.player_id == player.id, Move.by_player.is_(True), Move.win_pct_loss >= MISTAKE)))
+    pools: dict[str, list[dict]] = {k: [] for k in KINDS}
+    due = []
+    for d in drills(session, player, limit=10_000):
+        key = (d["game_id"], d["ply"])
+        group = mistakes.CONCEPTS[names[key][0]][0] if key in names else "Positional"
+        # A tactic is a tactic wherever it happens; otherwise the part of the game decides.
+        kind = "tactics" if group == "Tactical" else phases.get(key) if phases.get(key) in ("opening", "endgame") else "positional"
+        d["kind"] = kind
+        if d["status"] == "review":
+            due.append(d)
+        else:
+            pools[kind].append(d)
+    out = due[: max(1, limit // 2)] if due else []
+    turn = 0
+    while len(out) < limit and any(pools.values()):
+        pool = pools[KINDS[turn % len(KINDS)]]
+        turn += 1
+        if pool:
+            out.append(pool.pop(0))
+    return out + due[len(out):][: limit - len(out)] if len(out) < limit else out

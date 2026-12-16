@@ -12,7 +12,7 @@ import { colors, font, space } from '@/lib/theme';
 import { fmtExit } from '@/lib/format';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
-const ARROW_COLORS = [colors.accent, '#5B8DB8', '#9A7BB5'];
+const ARROW_COLORS = [colors.boardAccent, '#5B8DB8', '#9A7BB5'];
 
 interface Step {
   san: string;

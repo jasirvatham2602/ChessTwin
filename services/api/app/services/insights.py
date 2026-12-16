@@ -421,7 +421,7 @@ def analyze_peers(session: Session, player_id: int) -> list[GroupResult]:
             mean_loss=round(actual, 1),
             rest_mean_loss=round(expected, 1),
             diff=round(actual - expected, 1),
-            compared_with="players at your rating in the same positions",
+            compared_with="players at your benchmark rating in the same positions",
         )
         if len(aggs) >= MIN_GAMES and len(sel) >= MIN_MOVES:
             m, e, n = (_resamples(len(aggs), rng) @ np.array(aggs)).T
@@ -446,7 +446,7 @@ def _peer_card(g: GroupResult) -> dict:
         PHRASES.get((base_dim, g.value)) or (f"“{g.label}” positions" if base_dim == "cluster" else g.label.lower())
     )
     if g.kind == "insufficient":
-        claim = f"Not enough evidence yet to compare you with players at your rating {where} ({g.moves} moves in {g.games} games)."
+        claim = f"Not enough evidence yet to compare you with players at your benchmark rating {where} ({g.moves} moves in {g.games} games)."
     else:
         claim = (
             f"You make a mistake (a drop of 10+ win-chance points) on {g.mean_loss:.1f}% of moves {where}; players at your "
@@ -456,7 +456,7 @@ def _peer_card(g: GroupResult) -> dict:
         )
         if g.kind == "neutral":
             claim += " That's within the normal range."
-    label = "Mistakes vs. players at your rating" if g.dimension == "peer" else f"{g.label} vs. rating peers"
+    label = "Mistakes vs. players at your benchmark rating" if g.dimension == "peer" else f"{g.label} vs. rating peers"
     return {
         "key": f"{g.dimension}:{g.value}",
         "kind": g.kind,
@@ -500,7 +500,7 @@ def rebuild_insights(session: Session, player: Player) -> list[Insight]:
         if pv and c["kind"] in ("weakness", "strength") and pv.kind == "neutral":
             c["kind"] = "neutral"
             c["claim"] += (
-                f" Compared with players at your rating in the same positions there's no clear difference "
+                f" Compared with players at your benchmark rating in the same positions there's no clear difference "
                 f"({pv.mean_loss:.1f}% vs {pv.rest_mean_loss:.1f}% mistakes), so this is likely just how hard these positions are."
             )
     session.execute(delete(Insight).where(Insight.player_id == player.id))

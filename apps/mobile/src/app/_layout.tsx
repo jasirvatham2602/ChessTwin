@@ -17,7 +17,7 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={client}>
       <AccountGate>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: colors.bg },

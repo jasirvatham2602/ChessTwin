@@ -11,7 +11,11 @@ Three parts:
 3. **Opening memory**: positions the player has reached before remember the moves they chose; the
    prediction leans on that memory more the more often they've been there (n / (n + 2)).
 
-Honest evaluation: the player's newest 15% of games are held out; we report how often the generic
+Speeds are kept apart. A move is compared with players of the rating the player had in that game, and each speed with
+enough games has its own rating, style and test (`metrics["speeds"]`). "all" is every speed together, at the average of
+the ratings weighted by moves, and is what the twin stands for until the player chooses a speed.
+
+Honest evaluation: the newest 15% of games at each speed are held out; we report how often the generic
 network and the twin each predict the move the player actually chose. The stored twin is then refit
 on all games.
 
@@ -50,6 +54,8 @@ from .twin_features import N_TRAITS, TRAITS, move_features, phase
 log = logging.getLogger(__name__)
 
 HOLDOUT = 0.15
+MIN_SPEED_GAMES, MIN_SPEED_MOVES = 20, 500  # before a speed gets its own rating, style and test
+OWN_STYLE_MOVES = 1000  # fewer, and it uses the style learned from all speeds
 MIN_POSITIONS = 200
 MAX_POSITIONS = 20_000  # about 600 games
 EPOCHS = 40
@@ -102,16 +108,17 @@ def position_id(board: chess.Board) -> str:
     return f"{board.board_fen()} {'w' if board.turn else 'b'}"
 
 
-def _forward(boards: list[chess.Board], rating: float) -> list[np.ndarray]:
-    """Base network scores of each board's legal moves. The full 4096 scores per board would take 16 KB each, which
+def _forward(boards: list[chess.Board], rating: float | np.ndarray) -> list[np.ndarray]:
+    """`rating` is one rating, or one for each board.
+    Base network scores of each board's legal moves. The full 4096 scores per board would take 16 KB each, which
     adds up to gigabytes over a few thousand games, so only the legal ones are kept."""
     sess = _session(policy_path())
     out = []
-    r = encode_rating(rating)
+    each = np.broadcast_to(np.asarray(rating, dtype=float), (len(boards),))
     for i in range(0, len(boards), 1024):
         chunk = boards[i : i + 1024]
         planes = np.stack([encode_board(b) for b in chunk]).astype(np.float32)
-        (logits,) = sess.run(["logits"], {"planes": planes, "rating": np.repeat(r[None, :], len(chunk), axis=0)})
+        (logits,) = sess.run(["logits"], {"planes": planes, "rating": np.stack([encode_rating(r) for r in each[i : i + 1024]])})
         out += [row[[move_index(m, b.turn) for m in b.legal_moves]] for b, row in zip(chunk, logits, strict=True)]
     return out
 
@@ -211,11 +218,74 @@ def _top1(p: np.ndarray, d: _Data, rows: np.ndarray) -> float:
     return float((p.argmax(axis=1) == d.target[rows]).mean()) if len(rows) else 0.0
 
 
-def player_rating(session: Session, player: Player) -> int:
-    r = session.scalars(
-        select(Game.player_rating).where(Game.player_id == player.id, Game.player_rating.is_not(None)).order_by(Game.played_at.desc()).limit(20)
+def ratings_by_speed(session: Session, player: Player) -> dict[str, dict]:
+    """The player's level at each speed: the middle of their ten newest rated games there. A rapid rating says little
+    about someone's bullet, so the speeds are never mixed."""
+    rows = session.execute(
+        select(Game.speed, Game.player_rating, Game.rated, Game.num_plies).where(Game.player_id == player.id).order_by(Game.played_at.desc(), Game.id.desc())
     ).all()
-    return int(np.median(r)) if r else 1500
+    out: dict[str, dict] = {}
+    for speed in dict.fromkeys(r.speed for r in rows):
+        mine = [r for r in rows if r.speed == speed]
+        known = [r.player_rating for r in mine if r.player_rating and r.rated] or [r.player_rating for r in mine if r.player_rating]
+        if known:
+            out[speed] = {"rating": int(np.median(known[:10])), "games": len(mine), "moves": sum(r.num_plies for r in mine) // 2}
+    return out
+
+
+def headline_speed(speeds: dict[str, dict]) -> str | None:
+    """Which speed stands for the player unless they choose: where they're strongest with time to think, if they've
+    played enough of it, and otherwise the one they play most."""
+    enough = {k: v for k, v in speeds.items() if v["games"] >= MIN_SPEED_GAMES and v["moves"] >= MIN_SPEED_MOVES}
+    slow = {k: v for k, v in enough.items() if k in ("blitz", "rapid", "classical")}
+    if slow:
+        return max(slow, key=lambda k: slow[k]["rating"])
+    pool = enough or speeds
+    return max(pool, key=lambda k: pool[k]["moves"]) if pool else None
+
+
+def weighted_rating(speeds: dict[str, dict]) -> int:
+    """One rating for games at several speeds: the average of the ratings, weighted by how many moves each speed has."""
+    total = sum(v["moves"] for v in speeds.values())
+    return round(sum(v["rating"] * v["moves"] for v in speeds.values()) / total) if total else 1500
+
+
+def player_rating(session: Session, player: Player) -> int:
+    return weighted_rating(ratings_by_speed(session, player))
+
+
+def _default_speed(player: Player, speeds: dict) -> str | None:
+    """The twin stands for all the games it was given, unless there is only one speed to stand for."""
+    if len(player.speeds or []) == 1 and player.speeds[0] in speeds:
+        return player.speeds[0]
+    return "all" if len(speeds) > 1 else next(iter(speeds), None)
+
+
+def main_speed(session: Session, player: Player) -> str | None:
+    """The speed the player's twin stands for, or would if it were trained now."""
+    row = session.scalar(select(TwinModel).where(TwinModel.player_id == player.id))
+    return (row.metrics or {}).get("speed") if row is not None and (row.metrics or {}).get("speed") else _default_speed(player, ratings_by_speed(session, player))
+
+
+def at_speed(model: TwinModel | None, speed: str | None) -> TwinModel | None:
+    """The twin as it plays at one speed. The model itself if it doesn't know that speed."""
+    part = ((model.metrics or {}).get("speeds") or {}).get(speed) if model is not None else None
+    if part is None or model.metrics.get("speed") == speed:
+        return model
+    return TwinModel(
+        player_id=model.player_id, trained_at=model.trained_at, base_model=model.base_model, games=model.games, positions=model.positions,
+        rating=part["rating"], weights=model.weights, metrics={**model.metrics, **part, "speed": speed},
+    )
+
+
+def set_speed(session: Session, model: TwinModel, speed: str) -> None:
+    """Which speed the twin stands for from now on; kept when it is trained again."""
+    part = ((model.metrics or {}).get("speeds") or {}).get(speed)
+    if part is None:
+        raise ValueError("Your twin doesn't have enough of your games at that speed. Retrain it after more games.")
+    model.rating = part["rating"]
+    model.metrics = {**model.metrics, **part, "speed": speed, "speed_chosen": speed}
+    session.commit()
 
 
 # ------------------------------------------------------------------------------------------ training
@@ -268,65 +338,136 @@ def _calibrate_safety(boards: list[chess.Board], d: _Data, rows: np.ndarray, pro
     return out
 
 
-def _calibrate_engine(boards: list[chess.Board], d: _Data, rows: np.ndarray, probs: np.ndarray, safety: dict) -> dict | None:
-    """Learn the engine check's factors on held-out games (see twin_check). None without Stockfish."""
-    from .engine import EngineUnavailable, open_engine
-
-    if not settings.twin_engine_check:
-        return None
-    rng = np.random.default_rng(1)
-    pick = np.sort(rng.choice(len(rows), size=min(twin_check.CALIBRATION_POSITIONS, len(rows)), replace=False)) if len(rows) else []
-    samples, true_blunders = [], 0
-    try:
-        with open_engine() as eng:
-            eng.configure({"Hash": 32})
-            for k in pick:
-                i = rows[k]
-                moves, target = d.moves[i], int(d.target[i])
-                p = probs[k, : len(moves)] * _safety_scale(np.array(blunder.losses(boards[i], moves)), safety)
-                p = p / p.sum()
-                cands = twin_check.candidates(p)
-                found = twin_check.losses(eng, boards[i], moves, list(dict.fromkeys([*cands, target])))
-                if target not in found:
-                    continue
-                true_blunders += twin_check.band(found[target]) == "blunder"
-                checked = {j: found[j] for j in cands if j in found}
-                samples.append((p, twin_check.bands_of(len(moves), checked), twin_check.band(found[target]) if target in checked else "unchecked"))
-    except (EngineUnavailable, OSError, chess.engine.EngineError) as exc:
-        log.info("twin engine check not calibrated: %s", exc)
-        return None
-    if len(samples) < 30:
-        return None
-    out = twin_check.calibrate(samples)
-    out["player_any_blunder_pct"] = round(100 * true_blunders / len(samples), 2)
-    out["nodes"] = twin_check.NODES
-    return out
-
-
 def train(session: Session, player: Player) -> TwinModel:
     with _train_lock:  # training takes several hundred MB: one at a time, others wait their turn
         return _train(session, player)
 
 
+def _newest_moves(session: Session, player: Player) -> list[Move]:
+    """Up to MAX_POSITIONS of the player's moves, newest games first at every speed, so that a few hundred bullet
+    games can't push the rapid ones out. Returned oldest first."""
+    games = session.execute(
+        select(Game.id, Game.speed, Game.num_plies).where(Game.player_id == player.id).order_by(Game.played_at.desc(), Game.id.desc())
+    ).all()
+    by_speed: dict[str, list] = defaultdict(list)
+    for g in games:
+        by_speed[g.speed].append(g)
+    take: list[int] = []
+    left = MAX_POSITIONS
+    order = sorted(by_speed.values(), key=lambda gs: sum(g.num_plies for g in gs))
+    for k, gs in enumerate(order):  # the smallest first: what it doesn't use goes to the others
+        share, used = left // (len(order) - k), 0
+        for g in gs:
+            if used + g.num_plies // 2 > share:
+                break
+            take.append(g.id)
+            used += g.num_plies // 2
+        left -= used
+    rows: list[Move] = []
+    for k in range(0, len(take), 500):
+        rows += session.scalars(select(Move).where(Move.game_id.in_(take[k : k + 500]), Move.by_player.is_(True)))
+    age = {g.id: -n for n, g in enumerate(games)}
+    return sorted(rows, key=lambda m: (age[m.game_id], m.ply))
+
+
+def _signature(d: _Data, boards_rows: np.ndarray, w: np.ndarray, book: dict[str, Counter]) -> list[dict]:
+    """Choices the player keeps making where a typical player of their rating rarely would."""
+    rows = boards_rows
+    pg = _layer_probs(d, None, rows)[np.arange(len(rows)), d.target[rows]]
+    pt = _blend(_layer_probs(d, w, rows), d, rows, book)[np.arange(len(rows)), d.target[rows]]
+    out, seen = [], set()
+    for k in np.argsort(-(np.log(pt + 1e-9) - np.log(pg + 1e-9))):
+        i = rows[k]
+        mv = d.moves[i][d.target[i]]
+        if pt[k] < 0.4 or pg[k] > 0.15 or book[d.keys[i]][mv.uci()] < 2:
+            continue
+        if (d.keys[i], d.sans[i]) in seen or d.sans[i] in {s["san"] for s in out}:
+            continue
+        seen.add((d.keys[i], d.sans[i]))
+        generic = d.moves[i][int(np.argmax(d.base[i][: len(d.moves[i])]))]
+        out.append(
+            {
+                "game_id": d.game_ids[i], "ply": d.plies[i], "fen": d.fens[i], "san": d.sans[i], "times": book[d.keys[i]][mv.uci()],
+                "twin_pct": round(100 * float(pt[k])), "generic_pct": round(100 * float(pg[k])), "generic_choice": chess.Board(d.fens[i]).san(generic),
+            }
+        )
+        if len(out) >= 6:
+            break
+    return out
+
+
+MIN_KIND = 40  # held-out moves of one kind before a percentage means anything
+
+
+def _by_kind(d: _Data, test: np.ndarray, p_generic: np.ndarray, p_twin: np.ndarray, moves: list, book: dict) -> list[dict]:
+    """How often the twin and a typical player's model guess right, in different kinds of held-out positions."""
+    hit = {name: p.argmax(1) == d.target[test] if len(test) else np.zeros(0, bool) for name, p in (("typical", p_generic), ("twin", p_twin))}
+    known = np.array([d.keys[i] in book for i in test], dtype=bool)
+
+    def uneven(m) -> bool:
+        return m.win_pct_before is not None and not 25 < m.win_pct_before < 75
+
+    kinds = [
+        ("known_openings", "Openings you know", lambda m, k: m.phase == "opening" and k),
+        ("new_openings", "Openings new to it", lambda m, k: m.phase == "opening" and not k),
+        ("tactical", "Sharp middlegames", lambda m, k: m.phase == "middlegame" and m.tension == "sharp"),
+        ("quiet", "Quiet middlegames", lambda m, k: m.phase == "middlegame" and m.tension == "calm"),
+        ("endgames", "Endgames", lambda m, k: m.phase == "endgame"),
+        ("time", "Short of time", lambda m, k: bool(m.time_pressure)),
+        ("uneven", "When someone is winning", lambda m, k: uneven(m)),
+        ("unseen", "Positions it has never seen", lambda m, k: not k),
+    ]
+    out = []
+    for key, label, test_fn in kinds:
+        at = np.array([bool(test_fn(m, k)) for m, k in zip(moves, known, strict=True)], dtype=bool)
+        n = int(at.sum())
+        row = {"key": key, "label": label, "moves": n}
+        if n >= MIN_KIND:
+            row |= {"twin_pct": round(100 * float(hit["twin"][at].mean()), 1), "typical_pct": round(100 * float(hit["typical"][at].mean()), 1)}
+        out.append(row)
+    return out
+
+
+def _style_change(d: _Data, rows: np.ndarray, games: list[Game]) -> dict | None:
+    """The personal layer fitted separately on the older and newer half of these games."""
+    if len(games) < 60:
+        return None
+    order = {g.id: i for i, g in enumerate(games)}
+    half = len(games) // 2
+    at = np.array([order[d.game_ids[i]] for i in rows])
+    older, newer = rows[at < half], rows[at >= half]
+    if min(len(older), len(newer)) < MIN_POSITIONS:
+        return None
+    w_old, _ = _fit(d, older, epochs=EPOCHS // 2, seed=2)
+    w_new, _ = _fit(d, newer, epochs=EPOCHS // 2, seed=3)
+    changes = sorted(range(N_TRAITS), key=lambda k: -abs(float(w_new[k] - w_old[k])))
+    return {
+        "older": {"from": games[0].played_at.date().isoformat(), "to": games[half - 1].played_at.date().isoformat()},
+        "newer": {"from": games[half].played_at.date().isoformat(), "to": games[-1].played_at.date().isoformat()},
+        "changes": [
+            {"trait": TRAITS[k][0], "label": TRAITS[k][1], "then": round(math.exp(float(w_old[k])), 2), "now": round(math.exp(float(w_new[k])), 2)}
+            for k in changes[:5]
+            if abs(float(w_new[k] - w_old[k])) >= 0.15
+        ],
+    }
+
+
 def _train(session: Session, player: Player) -> TwinModel:
-    """Fit the player's twin and store it. Seconds to a minute for a few hundred games."""
+    """Fit the player's twin and store it. Seconds to a minute or two for a few hundred games.
+
+    Every move is compared with players of the rating the player had in that game, at that speed. Speeds with enough
+    games get their own rating, style and test; the opening memory is shared."""
     if not policy_available():
         raise RuntimeError("The base move-prediction network isn't configured (CHESSAPP_POLICY_PATH).")
     _status[player.id] = {"state": "running", "step": "Reading your games"}
-    # The newest moves, oldest first: enough to learn a style, and a limit on memory.
-    rows_db = session.scalars(
-        select(Move)
-        .join(Game)
-        .where(Game.player_id == player.id, Move.by_player.is_(True))
-        .order_by(Game.played_at.desc(), Move.game_id.desc(), Move.ply.desc())
-        .limit(MAX_POSITIONS)
-    ).all()[::-1]
+    rows_db = _newest_moves(session, player)
     used = {m.game_id for m in rows_db}
     games = [g for g in session.scalars(select(Game).where(Game.player_id == player.id).order_by(Game.played_at, Game.id)) if g.id in used]
     if len(rows_db) < MIN_POSITIONS:
         raise ValueError(f"Your twin needs at least {MIN_POSITIONS} of your moves; there are {len(rows_db)}.")
-    rating = player_rating(session, player)
-    boards, played, keep = [], [], []
+    levels = ratings_by_speed(session, player)
+    by_id = {g.id: g for g in games}
+    boards, played, keep, ratings = [], [], [], []
     for m in rows_db:
         try:
             board = chess.Board(m.fen_before)
@@ -337,113 +478,86 @@ def _train(session: Session, player: Player) -> TwinModel:
             boards.append(board)
             played.append(mv)
             keep.append(m)
+            g = by_id[m.game_id]
+            ratings.append(g.player_rating or levels.get(g.speed, {}).get("rating") or 1500)
     _status[player.id] = {"state": "running", "step": f"Running the network on {len(boards):,} of your positions"}
-    d = _pack(boards, played, _forward(boards, rating))
+    d = _pack(boards, played, _forward(boards, np.array(ratings, dtype=float)))
     d.game_ids = [m.game_id for m in keep]
     d.plies = [m.ply for m in keep]
     d.fens = [m.fen_before for m in keep]
     d.sans = [m.san for m in keep]
-
-    cut = int(len(games) * (1 - HOLDOUT))
-    test_games = {g.id for g in games[cut:]}
     rows = np.arange(len(boards))
+    speed_of = np.array([by_id[gid].speed for gid in d.game_ids])
+
+    # What the twin can stand for: each speed with enough games, and all of them together at a weighted rating.
+    groups: dict[str, tuple[np.ndarray, list[Game]]] = {}
+    for speed in levels:
+        mine, its = rows[speed_of == speed], [g for g in games if g.speed == speed]
+        if len(its) >= MIN_SPEED_GAMES and len(mine) >= MIN_SPEED_MOVES:
+            groups[speed] = (mine, its)
+    if not groups and len(levels) < 2:
+        groups[games[-1].speed] = (rows, games)
+    elif len(levels) > 1:
+        groups["all"] = (rows, games)
+    moves_at = {s: {"rating": v["rating"], "moves": int((speed_of == s).sum())} for s, v in levels.items()}
+
+    # Held out: the newest games of each speed.
+    test_games = {g.id for _, its in groups.values() for g in its[int(len(its) * (1 - HOLDOUT)) :]}
     in_test = np.array([gid in test_games for gid in d.game_ids])
-    test, train_rows = rows[in_test], rows[~in_test]
-
     _status[player.id] = {"state": "running", "step": "Learning your style (checking on your newest games)"}
-    w, _ = _fit(d, train_rows)
-    book = _memory(d, train_rows)
-    p_generic = _layer_probs(d, None, test)
-    p_layer = _layer_probs(d, w, test)
-    p_twin = _blend(p_layer, d, test, book)
-    covered = sum(1 for i in test if d.keys[i] in book)
-    _status[player.id] = {"state": "running", "step": "Learning how often you give material away"}
-    safety = _calibrate_safety(boards, d, test, p_twin) if len(test) else dict(DEFAULT_SAFETY)
-    _status[player.id] = {"state": "running", "step": "Checking your twin's mistakes against Stockfish"}
-    engine_check = _calibrate_engine(boards, d, test, p_twin, safety) if len(test) else None
+    w_train, _ = _fit(d, rows[~in_test])
+    w_all, losses = _fit(d, rows, seed=1)
+    book_train, book = _memory(d, rows[~in_test]), _memory(d, rows)
+    weights: dict[str, np.ndarray] = {}
+    speeds: dict[str, dict] = {}
+    for speed, (mine, its) in groups.items():
+        label = speed if len(groups) > 1 else "held-out"
+        test, train_rows = mine[in_test[mine]], mine[~in_test[mine]]
+        own = speed != "all" and len(groups) > 1 and len(train_rows) >= OWN_STYLE_MOVES
+        w_check = _fit(d, train_rows)[0] if own else w_train
+        w = weights[speed] = _fit(d, mine, seed=1)[0] if own else w_all
+        p_generic, p_layer = _layer_probs(d, None, test), _layer_probs(d, w_check, test)
+        p_twin = _blend(p_layer, d, test, book_train)
+        _status[player.id] = {"state": "running", "step": f"Learning how often you give material away ({label} games)"}
+        safety = _calibrate_safety(boards, d, test, p_twin) if len(test) else dict(DEFAULT_SAFETY)
 
-    def avg_prob(p: np.ndarray) -> float:
-        return round(100 * math.exp(float(np.log(p[np.arange(len(test)), d.target[test]] + 1e-9).mean())), 1) if len(test) else 0.0
+        by_kind = _by_kind(d, test, p_generic, p_twin, [keep[i] for i in test], book_train)
 
-    _status[player.id] = {"state": "running", "step": "Training the final twin on all your games"}
-    w, losses = _fit(d, rows, seed=1)
-    book = _memory(d, rows)
+        def avg_prob(p: np.ndarray, test: np.ndarray = test) -> float:
+            return round(100 * math.exp(float(np.log(p[np.arange(len(test)), d.target[test]] + 1e-9).mean())), 1) if len(test) else 0.0
 
-    # Signature moves: choices the player keeps making where a typical player of their rating rarely would.
-    pg = _layer_probs(d, None, rows)[rows, d.target]
-    pt = _blend(_layer_probs(d, w, rows), d, rows, book)[rows, d.target]
-    signature, seen = [], set()
-    for i in np.argsort(-(np.log(pt + 1e-9) - np.log(pg + 1e-9))):
-        mv = d.moves[i][d.target[i]]
-        if pt[i] < 0.4 or pg[i] > 0.15 or book[d.keys[i]][mv.uci()] < 2:
-            continue
-        if (d.keys[i], d.sans[i]) in seen or d.sans[i] in {s["san"] for s in signature}:
-            continue
-        seen.add((d.keys[i], d.sans[i]))
-        board = chess.Board(d.fens[i])
-        generic = d.moves[i][int(np.argmax(d.base[i][: len(d.moves[i])]))]
-        signature.append(
-            {
-                "game_id": d.game_ids[i],
-                "ply": d.plies[i],
-                "fen": d.fens[i],
-                "san": d.sans[i],
-                "times": book[d.keys[i]][mv.uci()],
-                "twin_pct": round(100 * float(pt[i])),
-                "generic_pct": round(100 * float(pg[i])),
-                "generic_choice": board.san(generic),
-            }
-        )
-        if len(signature) >= 6:
-            break
-
-    # Style over time: the personal layer fitted separately on the older and newer half of the games.
-    evolution = None
-    if len(games) >= 60:
-        order = {g.id: i for i, g in enumerate(games)}
-        older = rows[np.array([order[gid] < len(games) // 2 for gid in d.game_ids])]
-        newer = rows[np.array([order[gid] >= len(games) // 2 for gid in d.game_ids])]
-        if len(older) >= MIN_POSITIONS and len(newer) >= MIN_POSITIONS:
-            w_old, _ = _fit(d, older, epochs=EPOCHS // 2, seed=2)
-            w_new, _ = _fit(d, newer, epochs=EPOCHS // 2, seed=3)
-            changes = sorted(range(N_TRAITS), key=lambda k: -abs(float(w_new[k] - w_old[k])))
-            evolution = {
-                "older": {"from": games[0].played_at.date().isoformat(), "to": games[len(games) // 2 - 1].played_at.date().isoformat()},
-                "newer": {"from": games[len(games) // 2].played_at.date().isoformat(), "to": games[-1].played_at.date().isoformat()},
-                "changes": [
-                    {"trait": TRAITS[k][0], "label": TRAITS[k][1], "then": round(math.exp(float(w_old[k])), 2), "now": round(math.exp(float(w_new[k])), 2)}
-                    for k in changes[:5]
-                    if abs(float(w_new[k] - w_old[k])) >= 0.15
-                ],
-            }
-
-    traits = [
-        {"trait": key, "label": label, "weight": round(float(x), 3), "factor": round(math.exp(float(x)), 2)}
-        for (key, label), x in sorted(zip(TRAITS, w, strict=True), key=lambda kv: -abs(kv[1]))
-        if abs(x) >= 0.1
-    ][:8]
-
-    buf = io.BytesIO()
-    np.savez_compressed(buf, w=w.astype(np.float32), book=np.frombuffer(_pack_book(book), dtype=np.uint8))
-    metrics = {
-        "holdout_games": len(test_games),
-        "holdout_positions": len(test),
-        "generic_top1_pct": round(100 * _top1(p_generic, d, test), 1),
-        "layer_top1_pct": round(100 * _top1(p_layer, d, test), 1),
-        "twin_top1_pct": round(100 * _top1(p_twin, d, test), 1),
-        "generic_avg_prob_pct": avg_prob(p_generic),
-        "twin_avg_prob_pct": avg_prob(p_twin),
-        "memory_coverage_pct": round(100 * covered / max(1, len(test)), 1),
-        "memory_positions": len(book),
-        "train_loss": losses[:: max(1, len(losses) // 10)],
-        "traits": traits,
-        "evolution": evolution,
-        "signature": signature,
-        "safety": safety,
-        "engine_check": engine_check,
-    }
+        speeds[speed] = {
+            "rating": weighted_rating(moves_at) if speed == "all" else levels[speed]["rating"] if speed in levels else 1500,
+            "speed_games": len(its),
+            "speed_positions": len(mine),
+            "holdout_games": sum(g.id in test_games for g in its),
+            "holdout_positions": len(test),
+            "generic_top1_pct": round(100 * _top1(p_generic, d, test), 1),
+            "layer_top1_pct": round(100 * _top1(p_layer, d, test), 1),
+            "twin_top1_pct": round(100 * _top1(p_twin, d, test), 1),
+            "by_kind": by_kind,
+            "generic_avg_prob_pct": avg_prob(p_generic),
+            "twin_avg_prob_pct": avg_prob(p_twin),
+            "memory_coverage_pct": round(100 * sum(1 for i in test if d.keys[i] in book_train) / max(1, len(test)), 1),
+            "traits": [
+                {"trait": key, "label": name, "weight": round(float(x), 3), "factor": round(math.exp(float(x)), 2)}
+                for (key, name), x in sorted(zip(TRAITS, w, strict=True), key=lambda kv: -abs(kv[1]))
+                if abs(x) >= 0.1
+            ][:8],
+            "evolution": _style_change(d, mine, its),
+            "signature": _signature(d, mine, w, book),
+            "safety": safety,
+        }
+    common = {"memory_positions": len(book), "train_loss": losses[:: max(1, len(losses) // 10)], "speeds": speeds}
     with _lock:
         row = session.scalar(select(TwinModel).where(TwinModel.player_id == player.id))
+        chosen = ((row.metrics or {}).get("speed_chosen")) if row is not None else None
+        speed = chosen if chosen in speeds else _default_speed(player, speeds)
+        buf = io.BytesIO()
+        np.savez_compressed(
+            buf, w=weights[speed].astype(np.float32), book=np.frombuffer(_pack_book(book), dtype=np.uint8),
+            **{f"w_{k}": x.astype(np.float32) for k, x in weights.items()},
+        )
         if row is None:
             row = TwinModel(player_id=player.id)
             session.add(row)
@@ -451,9 +565,9 @@ def _train(session: Session, player: Player) -> TwinModel:
         row.base_model = base_name()
         row.games = len(games)
         row.positions = len(boards)
-        row.rating = rating
+        row.rating = speeds[speed]["rating"]
         row.weights = buf.getvalue()
-        row.metrics = metrics
+        row.metrics = {**common, **speeds[speed], "speed": speed, **({"speed_chosen": chosen} if chosen in speeds else {})}
         session.commit()
     _status[player.id] = {"state": "done"}
     return row
@@ -511,18 +625,18 @@ def run_training(player_id: int) -> None:
 
 # ------------------------------------------------------------------------------------------ playing
 @lru_cache(maxsize=16)
-def _personal(player_id: int, trained_at: str, blob: bytes) -> tuple[np.ndarray, dict[str, Counter]]:
+def _personal(player_id: int, trained_at: str, blob: bytes, speed: str | None) -> tuple[np.ndarray, dict[str, Counter]]:
     z = np.load(io.BytesIO(blob))
     if "w" not in z:  # a twin stored in an older format: behave like the generic network
         return np.zeros(N_TRAITS, dtype=np.float32), {}
     book = json.loads(zlib.decompress(z["book"].tobytes()).decode())
-    return z["w"].astype(np.float32), {k: Counter(v) for k, v in book.items()}
+    return z[f"w_{speed}" if f"w_{speed}" in z else "w"].astype(np.float32), {k: Counter(v) for k, v in book.items()}
 
 
 def personal(model: TwinModel | None) -> tuple[np.ndarray | None, dict[str, Counter] | None]:
     if model is None:
         return None, None
-    return _personal(model.player_id, model.trained_at.isoformat(), model.weights)
+    return _personal(model.player_id, model.trained_at.isoformat(), model.weights, (model.metrics or {}).get("speed"))
 
 
 def _distributions(boards: list[chess.Board], model: TwinModel | None, rating: int) -> list[tuple[list[chess.Move], np.ndarray, np.ndarray]]:
@@ -565,8 +679,8 @@ def choose(
 ) -> dict:
     """Sample the twin's move: likely moves most often, unusual ones sometimes, the way people play.
 
-    With Stockfish available, the likely candidates are checked first, so the twin makes mistakes as often and as
-    big as the player does instead of losing its queen to a tactic the network can't see (twin_check)."""
+    With Stockfish available, the candidates are priced first and `rating` decides how often a costly one is played
+    (twin_check), so that a twin set 400 points higher really plays better."""
     pred = predict(model, fen, rating)
     if pred["game_over"]:
         return pred
@@ -576,9 +690,8 @@ def choose(
         board = chess.Board(fen)
         legal = [chess.Move.from_uci(m["uci"]) for m in moves]
         p = np.array([m["pct"] for m in moves], dtype=np.float64) + 1e-9
-        factors = (((model.metrics or {}).get("engine_check") or {}).get("factors") if model is not None else None)
         nodes = twin_check.LOW_CLOCK_NODES if clock_ms is not None and clock_ms < twin_check.LOW_CLOCK_MS else None
-        result = twin_check.check(board, legal, p / p.sum(), factors, nodes)
+        result = twin_check.check(board, legal, p / p.sum(), rating, nodes)
         if result is not None:
             q, _ = result
             moves = [{**m, "pct": round(100 * float(x), 1)} for m, x in zip(moves, q, strict=True)]

@@ -215,31 +215,33 @@ def test_engine_check_catches_what_the_capture_search_cannot(fake_engine):
     qh2 = next(i for i, m in enumerate(moves) if b.san(m) == "Qh2+")
     p = np.full(len(moves), 0.5 / (len(moves) - 1))
     p[qh2] = 0.5
-    q, found = twin_check.check(b, moves, p, None)
-    assert twin_check.band(found[qh2]) == "blunder"
-    assert q[qh2] < 0.2 and abs(q.sum() - 1) < 1e-9  # from 0.5
-    # A twin whose player blunders that often keeps the move.
-    q2, _ = twin_check.check(b, moves, p, {"ok": 1.0, "mistake": 1.0, "blunder": 1.0, "unchecked": 1.0})
-    assert q2[qh2] > 0.4
+    q, found = twin_check.check(b, moves, p, 1800)
+    assert found[qh2] >= 25
+    assert q[qh2] < 0.1 and abs(q.sum() - 1) < 1e-9  # from 0.5
+    weak, _ = twin_check.check(b, moves, p, 800)
+    strong, _ = twin_check.check(b, moves, p, 2400)
+    assert weak[qh2] > q[qh2] > strong[qh2] and strong[qh2] < 0.001
 
 
-def test_engine_check_learns_the_players_own_rate():
+def test_a_higher_rating_means_fewer_costly_moves():
     import numpy as np
 
     from app.services import twin_check
 
-    bands = np.array(["ok", "ok", "blunder", "unchecked"], dtype=object)
-    p = np.array([0.5, 0.25, 0.2, 0.05])
-    careful = twin_check.calibrate([(p, bands, "ok")] * 200)
-    assert careful["factors"]["blunder"] < 0.05 and careful["after_blunder_pct"] < 1 < careful["before_blunder_pct"] == 20
-    wild = twin_check.calibrate([(p, bands, "blunder" if k % 5 == 0 else "ok") for k in range(200)])
-    assert abs(wild["after_blunder_pct"] - 20) < 2 and wild["factors"]["blunder"] > 0.5
+    ps = [twin_check.patience(r) for r in (800, 1400, 2000, 2400, 2800)]
+    assert ps == sorted(ps, reverse=True)
+    p = np.array([0.2, 0.7, 0.1])
+    found = {0: 0.0, 1: 15.0, 2: 1.0}
+    bad = [twin_check.reweight(p, found, r)[1] for r in (1400, 2000, 2400)]
+    assert bad[0] > 1.5 * bad[1] > 3 * bad[2]
+    # Losing already is no reason to drop a piece: it costs as much as a mistake even at -8.
+    assert twin_check.cost(-800, -1100) >= 12 and twin_check.cost(-800, -830) < 2
+    # Between moves of the same worth, the player's habits decide.
+    assert twin_check.reweight(p, {0: 0.0, 1: 0.0, 2: 0.0}, 2400)[1] > 0.65
 
 
 def test_trained_twin_plays_engine_checked_moves(session, loaded, with_policy, fake_engine):
     row = twin.train(session, loaded)
-    check = row.metrics["engine_check"]
-    assert check and check["positions"] >= 30 and set(check["factors"]) == {"ok", "mistake", "blunder", "unchecked"}
     fen = "5rk1/ppp1npp1/3q3p/3p4/PP1P4/2PB3P/2Q2PP1/4R1K1 b - - 0 20"
     picks = [twin.choose(row, fen, 1500, seed=s) for s in range(30)]
     assert all(c["engine_checked"] for c in picks)
@@ -252,6 +254,147 @@ def test_twin_still_plays_without_an_engine(session, loaded, with_policy, monkey
     monkeypatch.setattr(settings, "stockfish_path", "/nonexistent/stockfish")
     monkeypatch.setattr(settings, "twin_engine_check", True)
     row = twin.train(session, loaded)
-    assert row.metrics["engine_check"] is None
     c = twin.choose(row, chess.Board().fen(), 1500, seed=1)
     assert c["move"] and c["engine_checked"] is False
+
+
+def test_practice_variants(session, loaded, with_policy):
+    from app.services import spar
+    from app.models import Game
+    live = twin.train(session, loaded)
+    snapshot = live.weights
+    earlier = spar.past(session, loaded)
+    assert earlier.games == min(500, session.query(Game).filter_by(player_id=loaded.id).count()) // 2
+    assert earlier is not live and live.weights == snapshot
+    board = chess.Board()
+    for anti in (True, False):
+        reply = spar.challenge(live, board.fen(), anti)
+        assert board.parse_uci(reply['move']['uci']) in board.legal_moves
+        assert reply['target'] == live.rating + (0 if anti else 200)
+    # A rematch varies, and the same game and position always get the same answer.
+    spots = [board.fen(), 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3', 'rnbqkb1r/pppp1ppp/4pn2/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3']
+    assert any(len({spar.challenge(live, f, True, None, n)['move']['uci'] for n in range(15)}) > 1 for f in spots)
+    assert spar.challenge(live, board.fen(), True, None, 7) == spar.challenge(live, board.fen(), True, None, 7)
+    result = spar.review(live, ['e2e4','e7e5','d1h5','b8c6','h5e5'], 2, False)
+    assert result['ply'] == 5 and result['risk'] >= 7 and result['decisions'] == 2
+    with pytest.raises(ValueError):
+        spar.review(live, ['0000'], 0, False)
+
+
+def test_anti_twin_steers_for_weak_spots():
+    from app.services import spar
+    french = chess.Board("rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3")
+    def gain(uci, weak):
+        child = french.copy()
+        child.push_uci(uci)
+        return spar._steer(french, child, weak)
+    closed, open_ = {"structure": {"closed"}}, {"structure": {"open"}}
+    assert gain("e4e5", closed) > gain("b1c3", closed) > gain("e4d5", closed)
+    assert gain("e4d5", open_) > gain("e4e5", open_)
+    assert spar.aim_labels(closed) == ["closed centers"]
+
+
+@pytest.fixture()
+def two_speeds(session, loaded):
+    """The fixture player, with every other game made rapid and the player rated 600 higher there."""
+    from app.models import Game
+
+    games = session.query(Game).filter_by(player_id=loaded.id).order_by(Game.played_at).all()
+    for i, g in enumerate(games):
+        g.speed, g.player_rating, g.rated = ("rapid", 2000, True) if i % 2 else ("blitz", 1400, True)
+    session.commit()
+    return loaded
+
+
+def test_each_speed_has_its_own_rating(session, two_speeds, with_policy, monkeypatch):
+    monkeypatch.setattr(twin, "MIN_SPEED_MOVES", 200)
+    assert {k: v["rating"] for k, v in twin.ratings_by_speed(session, two_speeds).items()} == {"rapid": 2000, "blitz": 1400}
+    used = []
+    real = twin._forward
+    monkeypatch.setattr(twin, "_forward", lambda b, r: used.append(r) or real(b, r))
+    row = twin.train(session, two_speeds)
+    assert set(used[0]) == {1400.0, 2000.0}  # each move is compared at the rating of its own game
+    m = row.metrics
+    both = m["speeds"]["rapid"]["speed_positions"], m["speeds"]["blitz"]["speed_positions"]
+    assert set(m["speeds"]) == {"rapid", "blitz", "all"} and m["speed"] == "all"
+    # Together: the average of the two ratings, weighted by moves.
+    assert row.rating == round((2000 * both[0] + 1400 * both[1]) / sum(both))
+    twin.set_speed(session, row, "rapid")
+    m = row.metrics
+    assert row.rating == 2000 and m["twin_top1_pct"] == m["speeds"]["rapid"]["twin_top1_pct"] and m["speeds"]["blitz"]["rating"] == 1400
+    blitz = twin.at_speed(row, "blitz")
+    assert blitz.rating == 1400 and row.rating == 2000 and twin.at_speed(row, "bullet") is row
+    # Choosing a speed lasts through retraining.
+    twin.set_speed(session, row, "blitz")
+    again = twin.train(session, two_speeds)
+    assert (again.rating, again.metrics["speed"]) == (1400, "blitz")
+    with pytest.raises(ValueError):
+        twin.set_speed(session, again, "bullet")
+
+
+def test_one_chosen_speed_is_the_default(session, two_speeds, with_policy, monkeypatch):
+    monkeypatch.setattr(twin, "MIN_SPEED_MOVES", 200)
+    two_speeds.speeds = ["rapid"]
+    row = twin.train(session, two_speeds)
+    assert (row.rating, row.metrics["speed"]) == (2000, "rapid")
+
+
+def test_chosen_speeds_are_kept(client, session, session_factory, two_speeds, monkeypatch):
+    from app.models import Game
+    from app.routers import players
+
+    asked = []
+    monkeypatch.setattr(players, "run_import", lambda f, h, n, perf, *a: asked.append(perf))
+    monkeypatch.setattr(players, "session_for", lambda _: session_factory)
+    url = "/players/testplayer/import"
+
+    def sync(body):
+        assert client.post(url + "?force=true", json=body).status_code == 202
+        return asked[-1]
+
+    assert sync({}) is None
+    assert sync({"perf_types": ["rapid"]}) == ["rapid"]
+    assert sync({}) == ["rapid"]  # what the automatic sync sends
+    assert sync({"perf_types": ["blitz"], "older": True}) == ["blitz"] and sync({}) == ["rapid"]
+    assert sync({"perf_types": []}) is None and sync({}) is None
+    session.refresh(two_speeds)
+    two_speeds.import_status = "done"
+    session.commit()
+    r = client.put("/players/testplayer/speeds", json={"speeds": ["rapid"]})
+    assert r.status_code == 200 and set(r.json()["games_by_speed"]) == {"rapid"} and r.json()["speeds"] == ["rapid"]
+    session.expire_all()
+    assert {g.speed for g in session.query(Game).filter_by(player_id=two_speeds.id)} == {"rapid"}
+    assert client.put("/players/testplayer/speeds", json={"speeds": ["blitz"]}).status_code == 422  # would leave nothing
+
+
+def test_headline_speed():
+    def s(rating, games=100, moves=3000):
+        return {"rating": rating, "games": games, "moves": moves}
+
+    assert twin.headline_speed({"rapid": s(2000), "blitz": s(1700), "bullet": s(2300)}) == "rapid"
+    assert twin.headline_speed({"rapid": s(2000, 5, 100), "blitz": s(1700)}) == "blitz"
+    assert twin.headline_speed({"bullet": s(1500)}) == "bullet"
+    assert twin.headline_speed({}) is None
+
+
+def test_a_few_rapid_games_are_not_crowded_out(session, two_speeds, monkeypatch):
+    from app.models import Game
+
+    rapid = session.query(Game).filter_by(player_id=two_speeds.id, speed="rapid").order_by(Game.played_at).all()
+    for g in rapid[10:]:
+        g.speed = "blitz"
+    session.commit()
+    monkeypatch.setattr(twin, "MAX_POSITIONS", 1000)
+    got = {m.game_id for m in twin._newest_moves(session, two_speeds)}
+    assert {g.id for g in rapid[:10]} <= got  # the oldest games of all, but the only rapid ones
+
+
+def test_twin_speed_endpoint(client, session, two_speeds, with_policy, monkeypatch):
+    monkeypatch.setattr(twin, "MIN_SPEED_MOVES", 200)
+    twin.train(session, two_speeds)
+    r = client.put("/players/testplayer/twin/speed", json={"speed": "blitz"})
+    assert r.status_code == 200 and r.json()["model"]["rating"] == 1400
+    assert client.put("/players/testplayer/twin/speed", json={"speed": "bullet"}).status_code == 422
+    assert client.get("/players/testplayer/twin").json()["model"]["speed"] == "blitz"
+    p = client.post("/players/testplayer/twin/predict", json={"fen": chess.STARTING_FEN, "speed": "rapid"})
+    assert p.status_code == 200 and p.json()["moves"]

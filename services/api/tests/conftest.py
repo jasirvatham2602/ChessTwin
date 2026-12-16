@@ -13,6 +13,8 @@ from app.config import Settings, settings
 for _name, _field in Settings.model_fields.items():
     setattr(settings, _name, _field.get_default(call_default_factory=True))
 settings.twin_engine_check = False  # real Stockfish would make every twin test slow; tests/test_twin.py turns it on
+settings.tablebase_url = ""  # no test asks the internet
+settings.auto_analyze_games = 0  # a Stockfish on the developer's machine would start working after every import
 settings.database_url = f"sqlite:///{Path(tempfile.mkdtemp()) / 'unused.db'}"
 
 from app import db as db_module
@@ -70,3 +72,14 @@ def client(session_factory, loaded, monkeypatch):
 def _no_bundled_policy(monkeypatch):
     """Tests opt in to the Chess twin's network explicitly (see test_twin.with_policy)."""
     monkeypatch.setattr(settings, "policy_path", "")
+
+
+@pytest.fixture(autouse=True)
+def _no_background_work(monkeypatch):
+    """Starting the app in a test must not look for new games or pick up old work."""
+    from types import SimpleNamespace
+
+    from app import main
+
+    monkeypatch.setattr(main, "jobs", SimpleNamespace(interrupted=lambda: [], resume=lambda todo: None))
+    monkeypatch.setattr(settings, "watch_interval_s", 0)

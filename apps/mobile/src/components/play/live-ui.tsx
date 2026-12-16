@@ -6,7 +6,7 @@ import { Icon, type IconName } from '@/components/ui';
 import type { Color } from '@/lib/api';
 import { fmtMs, lowTime } from '@/lib/clock';
 import { hovered } from '@/lib/format';
-import { colors, font, radius, shadow, space } from '@/lib/theme';
+import { colors, font, radius, shadow, space, sans } from '@/lib/theme';
 
 /** One clock. It redraws itself while running; the time always comes from timestamps, never from counting ticks. */
 export function ClockFace({ timeLeft, running, initialMs, label }: { timeLeft: () => number; running: boolean; initialMs: number; label: string }) {
@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
   avatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
   captured: { flexDirection: 'row', alignItems: 'center', height: 18, overflow: 'hidden' },
   clock: { minWidth: 96, height: 44, paddingHorizontal: space(3), borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
-  clockText: { fontSize: 25, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.5 },
+  clockText: { fontFamily: sans, fontSize: 25, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.5 },
   action: { flex: 1, height: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', gap: 2 },
   promo: { width: 66, paddingVertical: space(1.5), borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.boardLight, alignItems: 'center' },
   overlay: { alignItems: 'center', justifyContent: 'center', padding: space(3), zIndex: 10 },

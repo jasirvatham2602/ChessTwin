@@ -1,3 +1,4 @@
+import { OpeningLab } from '@/components/OpeningLab';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -29,6 +30,7 @@ export default function Openings() {
   return (
     <Screen range title="Openings" subtitle="How you score in each opening, compared with what your ratings predict.">
       <LinesNav current="openings" />
+      <OpeningLab key={username} username={username} />
       <View style={styles.controls}>
         <Segmented
           options={[

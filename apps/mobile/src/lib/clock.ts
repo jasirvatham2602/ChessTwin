@@ -4,7 +4,7 @@
 
 import { Chess } from 'chess.js';
 
-import type { Color } from './api';
+import type { Color, CustomTwin } from './api';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 /** The least the twin is charged for a move, so it can't move for free forever. */
@@ -170,7 +170,9 @@ export interface Opponent {
 export interface GameSetup {
   color: Color;
   opponent: Opponent;
-  mode: 'like' | 'best';
+  mode: 'like' | 'best' | 'anti' | 'past' | 'future' | 'custom';
+  /** How a custom twin is set; only with mode 'custom'. */
+  custom?: CustomTwin;
   tc: string | null;
   startFen: string | null;
   source: 'play' | 'second_chance';

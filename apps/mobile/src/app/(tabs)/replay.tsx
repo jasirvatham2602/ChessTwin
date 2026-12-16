@@ -122,7 +122,7 @@ function Replay({ game, username, onAnalyze, starting, startError }: { game: Twi
         const size = Math.floor(Math.min(w, 520) / 8) * 8;
         return (
           <View style={{ width: size, alignSelf: 'center', gap: space(2) }}>
-            <Board fen={fen} size={size} orientation={game.color} lastMove={current?.uci ?? null} arrows={arrows} />
+            <Board fen={fen} size={size} orientation={game.color} lastMove={current?.uci ?? null} arrows={arrows} explain />
             <View style={styles.nav}>
               <Nav icon="chevrons-left" label="First position" onPress={() => go(0)} disabled={ply === 0} />
               <Nav icon="chevron-left" label="Previous move" onPress={() => go(ply - 1)} disabled={ply === 0} />

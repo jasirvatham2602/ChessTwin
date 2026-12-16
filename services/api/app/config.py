@@ -7,6 +7,8 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_prefix="CHESSAPP_", extra="ignore")
 
+    offline_imports: bool = False
+
     # SQLite for local development; set to a postgresql+psycopg:// URL in production.
     database_url: str = "sqlite:///./chessapp.db"
 
@@ -70,8 +72,18 @@ class Settings(BaseSettings):
     stockfish_path: str | None = None
     engine_depth: int = 12
     engine_threads: int = 1
+    # After an import, analyze up to this many games that have no engine analysis yet (newest first). Only without
+    # accounts: on a shared server people start it themselves. 0 turns it off.
+    auto_analyze_games: int = 100
+    # How often to look for new games of players with debriefs turned on. 0 turns the watcher off.
+    watch_interval_s: float = 180
+    # Show debriefs as a notification on the computer the server runs on. Unset: yes on a Mac without accounts.
+    desktop_notify: bool | None = None
     # Stockfish checks the twin's candidate moves before it plays, so it doesn't hang pieces the player wouldn't.
     twin_engine_check: bool = True
+
+    # Exact endgame results for 5 to 7 pieces (up to 4 come with the app). Empty string: use Stockfish for those.
+    tablebase_url: str = "https://tablebase.lichess.ovh/standard"
 
     # Trained position encoder (ONNX, from ml/). Enables "compared with players at your rating" cards.
     encoder_path: str | None = None

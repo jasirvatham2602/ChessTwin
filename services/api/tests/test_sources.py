@@ -169,3 +169,32 @@ def test_pgn_upload_endpoint(client):
     assert games["total"] == 2
     assert client.post("/players/pgn:Alice/pgn", json={"pgn": "not a pgn"}).status_code == 422
     assert client.post("/players/pgn:Alice/import", json={}).status_code == 422
+
+
+def test_chesscom_game_from_a_custom_position_is_skipped():
+    from app.services.chesscom import convert_game
+
+    pgn = (
+        '[Event "Live Chess"]\n[White "a"]\n[Black "b"]\n[Result "1-0"]\n[SetUp "1"]\n'
+        '[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\n\n1. e4 Kd7 1-0'
+    )
+    side = {"username": "a", "rating": 1500, "result": "win"}
+    game = {"url": "https://www.chess.com/game/live/1", "uuid": "x", "rules": "chess", "pgn": pgn, "time_class": "rapid", "time_control": "600",
+            "end_time": 1700000000, "rated": True, "white": side, "black": {**side, "username": "b", "result": "resigned"}}
+    assert convert_game(game) is None
+
+
+def test_older_games_at_one_speed(session_factory, session, loaded):
+    from app.services.importer import run_import
+
+    loaded.latest_game_ms = 123
+    session.commit()
+    asked = {}
+
+    def fetch(username, **kw):
+        asked.update(kw)
+        return []
+
+    run_import(session_factory, loaded.handle, 500, ["rapid"], fetch, older=True)
+    session.refresh(loaded)
+    assert asked["since_ms"] is None and asked["perf_types"] == ["rapid"] and loaded.latest_game_ms == 123

@@ -1,8 +1,12 @@
 import { router } from 'expo-router';
+import { View } from 'react-native';
 
 import { ListGroup, ListRow } from '@/components/phone';
-import { Screen } from '@/components/ui';
+import { BoardSwitch, ThemeSwitch, VibrationSwitch } from '@/components/ThemeSwitch';
+import { Card, Screen } from '@/components/ui';
 import { useAccount } from '@/lib/account';
+import { CAN_VIBRATE } from '@/lib/haptics';
+import { space } from '@/lib/theme';
 
 /** Everything that isn't in the phone bar. (The desktop sidebar lists these pages itself.) */
 export default function More() {
@@ -13,11 +17,27 @@ export default function More() {
         <ListRow first icon="bar-chart-2" title="Profile" body="Where you are strong and weak, with the evidence" onPress={() => router.navigate('/profile')} />
         <ListRow icon="git-branch" title="Openings & tree" body="How each line scores, move by move" onPress={() => router.navigate('/openings')} />
       </ListGroup>
+      <ListGroup title="After your games">
+        <ListRow first icon="bell" title="Debriefs" body="Where each game turned, and a one-minute fix" onPress={() => router.navigate('/debrief')} />
+        <ListRow icon="users" title="Who you play like" body="Your style next to other players’" onPress={() => router.navigate('/compare')} />
+      </ListGroup>
+      <ListGroup title="Together">
+        <ListRow first icon="award" title="Twin arena" body="Twins against each other, one match or a tournament" onPress={() => router.navigate('/arena')} />
+        <ListRow icon="clipboard" title="Coach’s workspace" body="Students, homework and notes" onPress={() => router.navigate('/students')} />
+      </ListGroup>
       <ListGroup title="Prepare">
         <ListRow first icon="crosshair" title="Opponent prep" body="What they play, and where your lines meet theirs" onPress={() => router.navigate('/prep')} />
+        <ListRow icon="folder" title="Tournament folders" body="Opponents, lines and notes for one event" onPress={() => router.navigate('/folders')} />
         <ListRow icon="cpu" title="Chess twin" body="A network trained on your moves, and your style in words" onPress={() => router.navigate('/twin')} />
         <ListRow icon="message-circle" title="Coach" body="Ask about your games and get answers with sources" onPress={() => router.navigate('/coach')} />
       </ListGroup>
+      <Card title="Appearance">
+        <View style={{ gap: space(5) }}>
+          <ThemeSwitch />
+          <BoardSwitch />
+          {CAN_VIBRATE && <VibrationSwitch />}
+        </View>
+      </Card>
       <ListGroup title="Settings">
         {user && <ListRow first icon="settings" title="Account" body={`Signed in as ${user.username}`} onPress={() => router.push('/account')} />}
         <ListRow first={!user} icon="shield" title="Privacy" body="How your data is handled" onPress={() => router.push('/privacy')} />

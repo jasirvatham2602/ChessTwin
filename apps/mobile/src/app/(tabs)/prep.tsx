@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { Board } from '@/components/Board';
@@ -8,7 +8,7 @@ import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { Button, Card, ConfidenceBadge, ErrorBox, Loading, Screen, Segmented, fmtDelta, usePhone } from '@/components/ui';
 import { api, ApiError, handleFor, type Color, type Platform, type PrepColor } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
-import { colors, font, radius, space } from '@/lib/theme';
+import { colors, font, radius, space, sans } from '@/lib/theme';
 
 const PLATFORMS = [
   { label: 'Lichess', value: 'lichess' as Platform },
@@ -19,6 +19,7 @@ export default function Prepare() {
   const { username } = usePlayer();
   const qc = useQueryClient();
   const [platform, setPlatform] = useState<Platform>('lichess');
+  const { vs } = useLocalSearchParams<{ vs?: string }>();
   const [name, setName] = useState('');
   const [opponent, setOpponent] = useState<string | null>(null);
   const [color, setColor] = useState<Color>('white');
@@ -42,17 +43,24 @@ export default function Prepare() {
     enabled: !!username && !!opponent && ready,
   });
 
-  if (!username) return <NeedsPlayer />;
-
-  const go = async () => {
-    const h = handleFor(platform, name);
-    if (!name.trim()) return;
+  const load = async (h: string) => {
     setOpponent(h.toLowerCase());
     try {
       await api.player(h);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) start.mutate(h);
     }
+  };
+  // Opened from a tournament folder: that opponent right away.
+  useEffect(() => {
+    if (vs) void load(vs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vs]);
+
+  if (!username) return <NeedsPlayer />;
+
+  const go = () => {
+    if (name.trim()) void load(handleFor(platform, name));
   };
 
   const view: PrepColor | undefined = prep.data ? (color === 'white' ? prep.data.as_white : prep.data.as_black) : undefined;
@@ -209,7 +217,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: space(3),
     paddingVertical: space(3),
-    fontSize: 16,
+    fontFamily: sans, fontSize: 16,
     color: colors.ink,
     backgroundColor: colors.bg,
   },
@@ -282,7 +290,7 @@ function ForecastCard({ username, opponent, name, color }: { username: string; o
           {lines.map((l) => (
             <View key={l.opening} style={styles.forecastRow}>
               <View style={{ width: 64, alignItems: 'center' }}>
-                <Text style={{ fontSize: 22, fontWeight: '800', color: colors.accent }}>{Math.round(l.pct)}%</Text>
+                <Text style={{ fontFamily: sans, fontSize: 22, fontWeight: '800', color: colors.accent }}>{Math.round(l.pct)}%</Text>
                 <Text style={font.tiny}>of games</Text>
               </View>
               <View style={{ flex: 1, gap: 3, minWidth: 160 }}>

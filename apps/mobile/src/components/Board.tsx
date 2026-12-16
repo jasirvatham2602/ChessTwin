@@ -1,9 +1,13 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, View, type HostInstance } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
+import { buzz } from '@/lib/haptics';
+import { pieceInfo } from '@/lib/piece-info';
 import { colors } from '@/lib/theme';
 import type { Color } from '@/lib/api';
+
+import { noSelect, Sheet } from './Hold';
 
 // Filled glyphs for both colors (outlined white glyphs render inconsistently across platforms);
 // white pieces get a white fill with a dark outline. U+FE0E forces text, not emoji, presentation.
@@ -33,6 +37,7 @@ interface Props {
   selected?: string | null; // a square to outline, e.g. "e2"
   dots?: string[]; // squares marked with a dot (a ring if a piece stands there), e.g. where the selected piece can go
   check?: string | null; // the square of a king in check
+  explain?: boolean; // holding a piece tells what attacks and guards it. Never in a game being played: that would be help.
   onSquarePress?: (square: string) => void; // makes the board interactive: tap a piece then a square, or drag it
 }
 
@@ -46,14 +51,14 @@ function Glyph({ piece, x, y, fontSize }: { piece: string; x: number; y: number;
   const at = { x, y, fontSize, textAnchor: 'middle' as const, pointerEvents: 'none' as const };
   if (!white) {
     return (
-      <SvgText {...at} fill={colors.ink}>
+      <SvgText {...at} fill={colors.piece}>
         {g}
       </SvgText>
     );
   }
   return (
     <G pointerEvents="none">
-      <SvgText {...at} fill={colors.ink} stroke={colors.ink} strokeWidth={fontSize * 0.06}>
+      <SvgText {...at} fill={colors.piece} stroke={colors.piece} strokeWidth={fontSize * 0.06}>
         {g}
       </SvgText>
       <SvgText {...at} fill="#FFFFFF">
@@ -67,6 +72,12 @@ function Glyph({ piece, x, y, fontSize }: { piece: string; x: number; y: number;
 export function PieceIcon({ piece, size }: { piece: string; size: number }) {
   return (
     <Svg width={size} height={size}>
+      {piece !== piece.toUpperCase() && (
+        // A light edge, so a black piece also shows on dark pages.
+        <SvgText x={size / 2} y={size * 0.8} fontSize={size * 0.82} textAnchor="middle" fill={colors.faint} stroke={colors.faint} strokeWidth={size * 0.07}>
+          {GLYPH[piece]}
+        </SvgText>
+      )}
       <Glyph piece={piece} x={size / 2} y={size * 0.8} fontSize={size * 0.82} />
     </Svg>
   );
@@ -84,7 +95,7 @@ function parsePlacement(fen: string): (string | null)[][] {
   });
 }
 
-function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], selected, dots, check, onSquarePress }: Props) {
+function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], selected, dots, check, explain, onSquarePress }: Props) {
   const sq = size / 8;
   const grid = parsePlacement(fen);
   const flip = orientation === 'black';
@@ -106,6 +117,24 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
   const view = useRef<HostInstance>(null);
   const origin = useRef<{ x: number; y: number } | null>(null);
   const dragFrom = useRef<string | null>(null);
+  const holding = useRef({ explain, fen });
+  holding.current = { explain, fen };
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const held = useRef(false); // this press was a long one: letting go doesn't move anything
+  const [info, setInfo] = useState<{ title: string; text: string } | null>(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const hold = (square: string) => {
+    clearTimeout(timer.current);
+    if (!holding.current.explain) return;
+    timer.current = setTimeout(() => {
+      const found = pieceInfo(holding.current.fen, square);
+      if (!found) return;
+      held.current = true;
+      setDrag(null);
+      setInfo(found);
+      buzz('move');
+    }, 450);
+  };
   const [drag, setDrag] = useState<{ square: string; x: number; y: number } | null>(null);
   const squareAt = (x: number, y: number) => {
     const { sq: s, flip: fl } = geo.current;
@@ -117,36 +146,43 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
   const responder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => !!press.current,
+        onStartShouldSetPanResponder: () => !!press.current || !!holding.current.explain,
         onMoveShouldSetPanResponder: () => !!press.current,
-        onPanResponderTerminationRequest: () => false,
+        onPanResponderTerminationRequest: () => !press.current, // a board to look at lets the page scroll
         onPanResponderGrant: (e) => {
           const { pageX, pageY } = e.nativeEvent;
           origin.current = null;
           dragFrom.current = null;
+          held.current = false;
           view.current?.measure((_x, _y, _w, _h, px, py) => {
             origin.current = { x: px, y: py };
             const from = squareAt(pageX - px, pageY - py);
             if (!from) return;
+            hold(from);
+            if (!press.current) return;
             dragFrom.current = from;
             press.current?.(from);
           });
         },
         onPanResponderMove: (_e, g) => {
+          if (Math.hypot(g.dx, g.dy) >= 6) clearTimeout(timer.current);
+          if (held.current) return;
           const o = origin.current;
           if (!o || !dragFrom.current || Math.hypot(g.dx, g.dy) < 6) return;
           setDrag({ square: dragFrom.current, x: g.moveX - o.x, y: g.moveY - o.y });
         },
         onPanResponderRelease: (_e, g) => {
+          clearTimeout(timer.current);
           const o = origin.current;
           const from = dragFrom.current;
           setDrag(null);
           dragFrom.current = null;
-          if (!o || !from || Math.hypot(g.dx, g.dy) < 6) return;
+          if (held.current || !o || !from || Math.hypot(g.dx, g.dy) < 6) return;
           const to = squareAt(g.moveX - o.x, g.moveY - o.y);
           if (to && to !== from) press.current?.(to);
         },
         onPanResponderTerminate: () => {
+          clearTimeout(timer.current);
           setDrag(null);
           dragFrom.current = null;
         },
@@ -174,7 +210,7 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
       }
       if (selected === name) {
         squares.push(
-          <Rect key={`sel${name}`} x={col * sq + 2} y={row * sq + 2} width={sq - 4} height={sq - 4} fill="none" stroke={colors.accent} strokeWidth={4} />,
+          <Rect key={`sel${name}`} x={col * sq + 2} y={row * sq + 2} width={sq - 4} height={sq - 4} fill="none" stroke={colors.boardAccent} strokeWidth={4} />,
         );
       }
       const piece = grid[7 - rank]?.[file];
@@ -185,7 +221,7 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
   }
 
   const labels = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 8 && size >= 220; i++) {
     const file = flip ? 7 - i : i;
     const rank = flip ? i + 1 : 8 - i;
     const fileLight = (file + (flip ? 7 : 0)) % 2 === 1;
@@ -211,9 +247,9 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
             const p = centre(d);
             const taken = !!grid[8 - Number(d[1])]?.[FILES.indexOf(d[0])];
             return taken ? (
-              <Circle key={`d${d}`} cx={p.x} cy={p.y} r={sq * 0.44} fill="none" stroke={colors.accent} strokeWidth={sq * 0.08} opacity={0.75} />
+              <Circle key={`d${d}`} cx={p.x} cy={p.y} r={sq * 0.44} fill="none" stroke={colors.boardAccent} strokeWidth={sq * 0.08} opacity={0.75} />
             ) : (
-              <Circle key={`d${d}`} cx={p.x} cy={p.y} r={sq * 0.15} fill={colors.accent} opacity={0.6} />
+              <Circle key={`d${d}`} cx={p.x} cy={p.y} r={sq * 0.15} fill={colors.boardAccent} opacity={0.6} />
             );
           })}
         </G>
@@ -248,7 +284,7 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
           const head = sq * 0.38;
           const ex = p2.x - (dx / len) * head;
           const ey = p2.y - (dy / len) * head;
-          const c = a.color ?? colors.accent;
+          const c = a.color ?? colors.boardAccent;
           const nx = -dy / len;
           const ny = dx / len;
           const w = sq * 0.22;
@@ -263,14 +299,15 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
       {dragged && drag && <Glyph piece={dragged} x={drag.x} y={drag.y + sq * 0.3} fontSize={sq * 0.95} />}
     </Svg>
   );
-  if (!onSquarePress) return svg;
+  if (!onSquarePress && !explain) return svg;
   return (
     <View
       ref={view}
       {...responder.panHandlers}
-      style={[{ width: size, height: size }, Platform.OS === 'web' && ({ userSelect: 'none', cursor: 'pointer', touchAction: 'none' } as object)]}
+      style={[{ width: size, height: size }, noSelect, Platform.OS === 'web' && ({ cursor: onSquarePress ? 'pointer' : undefined, touchAction: onSquarePress ? 'none' : 'pan-y' } as object)]}
     >
       {svg}
+      {info && <Sheet title={info.title} text={info.text} onClose={() => setInfo(null)} />}
     </View>
   );
 }

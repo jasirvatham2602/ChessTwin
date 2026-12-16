@@ -16,7 +16,7 @@ from app.config import settings
 from app.db import make_engine, run_migrations
 from app.gate import COOKIE, AccountGate
 from app.models import Conversation, Game, Player, TwinModel, User, UserSession
-from app.routers import account, chat, demo, players
+from app.routers import account, chat, demo, extras, players
 from app.services import accounts, google
 from app.services.importer import find_player, get_or_create_player, import_games, run_import
 
@@ -69,7 +69,7 @@ def two(site):
 
 
 def all_routes():
-    for mod in (players, demo, chat, account):
+    for mod in (players, extras, demo, chat, account):
         for r in mod.router.routes:
             if isinstance(r, APIRoute):
                 for m in r.methods - {"HEAD", "OPTIONS"}:
@@ -94,13 +94,13 @@ def test_no_route_reaches_another_accounts_player(two):
     site, ann, bob, conv = two
     with site.factory() as s:
         game = s.scalar(select(Game.id))
-    body = {"messages": [{"role": "user", "content": "hi"}], "conversation_id": conv, "fen": "8/8/8/8/8/8/8/K1k5 w - - 0 1", "game_id": game, "ply": 1,
-            "correct": True, "max_games": 1, "pgn": ""}
+    body = {"messages": [{"role": "user", "content": "hi"}], "conversation_id": conv, "fen": "8/8/8/8/8/8/8/K1k5 w - - 0 1", "move": "a1a2", "key": "rook", "kind": "snapshot", "text": "reach 1500", "played": "a1a2", "today": "a1a2", "original": "a1a2", "speeds": ["blitz"], "speed": "blitz", "game_id": game, "ply": 1, "watch": True, "handles": ["a", "b"], "name": "x", "student": "testplayer", "concept": "hung",
+            "correct": True, "max_games": 1, "pgn": "", "moves": ["e2e4"]}
     tried = 0
     for method, path in all_routes():
         if "{username}" not in path or path.endswith(("/import", "/pgn")):  # these two create the caller's own player
             continue
-        url = path.replace("{username}", "testplayer").replace("{game_id}", str(game)).replace("{conversation_id}", str(conv))
+        url = path.replace("{username}", "testplayer").replace("{game_id}", str(game)).replace("{conversation_id}", str(conv)).replace("{version_id}", "1").replace("{goal_id}", "1").replace("{event_id}", "1").replace("{folder_id}", "1").replace("{student_id}", "1").replace("{item_id}", "1")
         r = bob.request(method, url, json=body, params={"opponent": "testplayer"})
         assert r.status_code == 404, (method, url, r.status_code, r.text[:200])
         tried += 1

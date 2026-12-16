@@ -40,12 +40,34 @@ class Citation(BaseModel):
     label: str
 
 
+class BoardStep(BaseModel):
+    san: str
+    uci: str
+    fen: str
+
+
+class ChatBoard(BaseModel):
+    """A position the coach shows: with a line to step through, arrows and marked squares, or asking for a move."""
+
+    fen: str
+    color: Literal["white", "black"]
+    caption: str
+    arrows: list[str] = []
+    squares: list[str] = []
+    line: list[BoardStep] = []
+    ask: bool = False
+    game_id: int | None = None
+    ply: int | None = None
+
+
 class ChatResponse(BaseModel):
     answer: str
     mode: Literal["llm", "offline"]
     citations: list[Citation]
     insights_used: list[str]
     unverified_numbers: list[str]
+    boards: list[ChatBoard] = []
+    practice: dict | None = None
     conversation_id: int | None = None
 
 
@@ -76,6 +98,12 @@ def _conversation_or_404(session: Session, player: Player, conversation_id: int)
 
 def _messages(session: Session, conv: Conversation) -> list[ConversationMessage]:
     return list(session.scalars(select(ConversationMessage).where(ConversationMessage.conversation_id == conv.id).order_by(ConversationMessage.id)))
+
+
+def _with_boards(m: ConversationMessage) -> str:
+    """What the coach said, and which positions it showed, so "why not Nf3 there?" makes sense later."""
+    boards = (m.reply or {}).get("boards") or []
+    return m.content + "".join(f"\n[Board shown: {b['fen']}{' (asked the player to find the move)' if b.get('ask') else ''}]" for b in boards)
 
 
 def _conversation_out(conv: Conversation) -> dict:
@@ -118,7 +146,7 @@ def post_chat(username: str, body: ChatRequest, session: Session = Depends(get_s
         saved = _messages(session, conv)
         if len(saved) >= MAX_MESSAGES:
             raise HTTPException(422, "This chat is full. Start a new one.")
-        history = [{"role": m.role, "content": m.content} for m in saved[-(HISTORY - 1):]] + history[-1:]
+        history = [{"role": m.role, "content": _with_boards(m)} for m in saved[-(HISTORY - 1):]] + history[-1:]
     elif body.save:
         history = history[-1:]
         if session.scalar(select(func.count(Conversation.id)).where(Conversation.player_id == player.id)) >= MAX_CONVERSATIONS:
@@ -144,6 +172,8 @@ def post_chat(username: str, body: ChatRequest, session: Session = Depends(get_s
         citations=result.citations,
         insights_used=result.insights_used,
         unverified_numbers=result.unverified_numbers,
+        boards=result.boards,
+        practice=result.practice,
     )
     if body.save or conv is not None:
         now = datetime.now(UTC).replace(tzinfo=None)

@@ -4,14 +4,16 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
+import { ChessPrint } from '@/components/ChessPrint';
 import { Board } from '@/components/Board';
 import { Markdown } from '@/components/Markdown';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { Button, Card, ErrorBox, Icon, Screen, Segmented, Tag } from '@/components/ui';
 import { api, type Color, type OpeningSuggestion, type StyleFacts, type TwinInfo, type TwinMoveOption } from '@/lib/api';
+import { extras } from '@/lib/api-extras';
 import { hovered } from '@/lib/format';
 import { usePlayer } from '@/lib/player';
-import { colors, font, radius, space, WIDE } from '@/lib/theme';
+import { colors, font, radius, space, WIDE, sans } from '@/lib/theme';
 
 export default function TwinScreen() {
   const { username } = usePlayer();
@@ -39,10 +41,10 @@ export default function TwinScreen() {
 
   return (
     <Screen
-      title="Chess"
-      highlight="twin."
+      title="My Twin"
       subtitle="A neural network fine-tuned on your own moves. It plays the way you do, and shows you how you play."
     >
+      {!vs && <ChessPrint username={username} key={username} />}
       {twin.error && <ErrorBox error={twin.error} onRetry={() => twin.refetch()} />}
       {t && !t.available && (
         <Card title="The Chess twin isn't set up on this server" icon="cpu">
@@ -53,6 +55,7 @@ export default function TwinScreen() {
       )}
       {t?.available && (
         <TwinHero
+          username={username}
           model={t.model}
           running={running}
           step={t.status.step}
@@ -61,6 +64,8 @@ export default function TwinScreen() {
         />
       )}
       {train.error && <ErrorBox error={train.error} />}
+      {t?.model?.by_kind && <ByKind rows={t.model.by_kind} />}
+      <GamesUsed username={username} busy={running} />
       {t?.available && (
         <Card
           title="Play a real game"
@@ -79,7 +84,7 @@ export default function TwinScreen() {
 
 /* ------------------------------------------------------------------ hero: training and proof */
 
-function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | null; running: boolean; step?: string; error?: string; onTrain: () => void }) {
+function TwinHero({ username, model, running, step, error, onTrain }: { username: string; model: TwinInfo | null; running: boolean; step?: string; error?: string; onTrain: () => void }) {
   const { width } = useWindowDimensions();
   if (!model) {
     return (
@@ -92,7 +97,7 @@ function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | 
               personal layer on every move you've played and gives it a memory of your openings. Your newest games are kept aside to check how well
               it learned you.
             </Text>
-            {running && <Text style={{ color: colors.lime, fontWeight: '600' }}>{step ?? 'Training…'}</Text>}
+            {running && <Text style={{ color: colors.glow, fontWeight: '600' }}>{step ?? 'Training…'}</Text>}
             {error && <Text style={{ color: '#FFB4A6' }}>{error}</Text>}
           </View>
           <Button title={running ? 'Training…' : 'Train my twin'} icon="cpu" onPress={onTrain} disabled={running} />
@@ -100,20 +105,24 @@ function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | 
       </Card>
     );
   }
+  const speed = model.speed && model.speed !== 'all' ? model.speed : '';
+  const typical = `typical ${model.rating}${speed ? ` ${speed}` : ''} player`;
   const gain = model.twin_top1_pct - model.generic_top1_pct;
   return (
     <Card style={{ padding: 0, overflow: 'hidden' }}>
       <View style={{ flexDirection: width < WIDE ? 'column' : 'row' }}>
         <View style={[styles.heroLeft, width < WIDE && { width: '100%' }]}>
           <Tag label="Neural network · fine-tuned on you" tone="lime" />
+          {!!model.speed && <TwinSpeed username={username} model={model} running={running} />}
           <Text style={[font.title, { color: '#fff', marginTop: space(2) }]}>Your twin guesses your move {model.twin_top1_pct}% of the time</Text>
           <Text style={[font.body, { color: colors.sidebarText, lineHeight: 22 }]}>
-            Tested on your {model.holdout_games} newest games ({model.holdout_positions.toLocaleString()} moves), which it never trained on. A generic model of a{' '}
+            Tested on your {model.holdout_games} newest {speed ? `${speed} ` : ''}games ({model.holdout_positions.toLocaleString()} moves), which it never trained on. A generic model of a{' '}
             {model.rating} player guesses {model.generic_top1_pct}%.
+            {model.holdout_positions < 1000 ? ' That is a small test, so treat these numbers as rough.' : ''}
           </Text>
           <View style={{ gap: space(2), marginTop: space(2) }}>
-            <Meter label="Your twin" value={model.twin_top1_pct} color={colors.lime} />
-            <Meter label={`Typical ${model.rating} player`} value={model.generic_top1_pct} color={colors.sidebarMuted} />
+            <Meter label="Your twin" value={model.twin_top1_pct} color={colors.glow} />
+            <Meter label={typical[0].toUpperCase() + typical.slice(1)} value={model.generic_top1_pct} color={colors.sidebarMuted} />
           </View>
           <Text style={[font.tiny, { color: colors.sidebarMuted, marginTop: space(2) }]}>
             {gain > 0 ? `+${gain.toFixed(1)} points from learning you: ` : ''}the personal layer alone gets {model.layer_top1_pct}%, and your opening memory
@@ -126,21 +135,19 @@ function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | 
               {model.safety.network_pct}%, so your twin was tuned to match you.
             </Text>
           )}
-          {model.engine_check && (
-            <Text style={[font.tiny, { color: colors.sidebarMuted, marginTop: space(1) }]}>
-              Engine check: Stockfish looks at your twin&apos;s likely moves before it plays. Without it, {model.engine_check.before_blunder_pct}% of its
-              moves would be blunders; with it, {model.engine_check.after_blunder_pct}%. You blundered in {model.engine_check.player_blunder_pct}% of the same positions.
-            </Text>
-          )}
+          <Text style={[font.tiny, { color: colors.sidebarMuted, marginTop: space(1) }]}>
+            Strength: before each move Stockfish prices the likely moves, and the twin&apos;s rating decides how often it plays a costly one.
+          </Text>
           <Pressable onPress={onTrain} disabled={running} accessibilityRole="button">
-            <Text style={{ color: colors.lime, fontWeight: '700', marginTop: space(1) }}>{running ? step ?? 'Retraining…' : 'Retrain with my latest games →'}</Text>
+            <Text style={{ color: colors.glow, fontWeight: '700', marginTop: space(1) }}>{running ? step ?? 'Retraining…' : 'Retrain with my latest games →'}</Text>
           </Pressable>
+          {!running && <ForgetTwin username={username} />}
         </View>
         <View style={{ flex: 1, padding: space(5), gap: space(3) }}>
           {model.traits.length > 0 && (
             <View style={{ gap: space(2), marginBottom: space(2) }}>
               <Text style={font.h2}>What the network learned about you</Text>
-              <Text style={font.small}>Compared with a typical {model.rating} player in the same positions, you choose:</Text>
+              <Text style={font.small}>Compared with a {typical} in the same positions, you choose:</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
                 {model.traits.slice(0, 6).map((t) => (
                   <View key={t.trait} style={[styles.trait, { backgroundColor: t.factor >= 1 ? colors.limeSoft : colors.infoSoft }]}>
@@ -156,7 +163,7 @@ function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | 
             </View>
           )}
           <Text style={font.h2}>Your signature moves</Text>
-          <Text style={font.small}>Positions where your twin learned you'd play differently from a typical {model.rating} player.</Text>
+          <Text style={font.small}>Positions where your twin learned you'd play differently from a {typical}.</Text>
           {model.signature.length === 0 ? (
             <Text style={font.small}>No strongly personal moves found yet; your choices look like a typical player's at your rating.</Text>
           ) : (
@@ -182,6 +189,194 @@ function TwinHero({ model, running, step, error, onTrain }: { model: TwinInfo | 
             </View>
           )}
         </View>
+      </View>
+    </Card>
+  );
+}
+
+/** Which speed the twin stands for. A 2000 in rapid can be 1450 in bullet, so each has its own rating and results. */
+function TwinSpeed({ username, model, running }: { username: string; model: TwinInfo; running: boolean }) {
+  const qc = useQueryClient();
+  const speeds = Object.entries(model.speeds ?? {}).sort((a, b) => Number(b[0] === 'all') - Number(a[0] === 'all') || b[1].rating - a[1].rating);
+  const speed = model.speed!;
+  const games = model.speed_games ?? 0;
+  const online = !username.startsWith('pgn:');
+  const pick = useMutation({
+    mutationFn: (s: string) => api.setTwinSpeed(username, s),
+    onSuccess: () => {
+      for (const key of ['twin', 'twins', 'style', 'twin-predict', 'versions', 'today']) qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+  const more = useMutation({
+    mutationFn: () => api.startImport(username, { max_games: 500, perf_types: [speed], older: true }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['player', username] }),
+  });
+  return (
+    <View style={{ gap: space(2), marginTop: space(2) }}>
+      {speeds.length > 1 && (
+        <View accessibilityRole="radiogroup" accessibilityLabel="Speed" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+          {speeds.map(([s, v]) => {
+            const on = s === speed;
+            return (
+              <Pressable
+                key={s}
+                onPress={() => !on && pick.mutate(s)}
+                disabled={running || pick.isPending}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                aria-checked={on}
+                style={[styles.speed, on && { backgroundColor: colors.glow, borderColor: colors.glow }]}
+              >
+                <Text style={{ fontFamily: sans, fontSize: 14, fontWeight: '700', color: on ? colors.sidebar : '#fff' }}>
+                  {s === 'all' ? 'All speeds' : s[0].toUpperCase() + s.slice(1)} {v.rating}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {speed === 'all' && <Text style={[font.tiny, { color: colors.sidebarMuted }]}>{model.rating} is the average of your ratings, weighted by how many moves you have at each speed.</Text>}
+      {online && speed !== 'all' && games < 200 && (
+        <Pressable onPress={() => more.mutate()} disabled={more.isPending || more.isSuccess} accessibilityRole="button">
+          <Text style={[font.small, { color: colors.sidebarText }]}>
+            {more.isSuccess ? (
+              `Fetching your older ${speed} games. Your twin retrains by itself when they arrive.`
+            ) : (
+              <>
+                Learned from only {games} {speed} games. <Text style={{ color: colors.glow, fontWeight: '700' }}>Get up to 500 from your account →</Text>
+              </>
+            )}
+          </Text>
+        </Pressable>
+      )}
+      {(pick.error || more.error) && <Text style={{ color: '#FFB4A6' }}>{(pick.error ?? more.error)!.message}</Text>}
+    </View>
+  );
+}
+
+function ForgetTwin({ username }: { username: string }) {
+  const qc = useQueryClient();
+  const [armed, setArmed] = useState(false);
+  const del = useMutation({
+    mutationFn: () => extras.deleteTwin(username),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['twin', username] }), qc.invalidateQueries({ queryKey: ['twins'] })]),
+  });
+  return (
+    <Pressable onPress={() => (armed ? del.mutate() : setArmed(true))} disabled={del.isPending} accessibilityRole="button">
+      <Text style={[font.tiny, { color: colors.sidebarMuted }]}>{del.error ? del.error.message : armed ? 'Delete the trained twin? Your games stay. Press again to delete.' : 'Delete this twin'}</Text>
+    </Pressable>
+  );
+}
+
+/** Where the twin knows the player well and where it is still guessing, from the games it never trained on. */
+function ByKind({ rows }: { rows: NonNullable<TwinInfo['by_kind']> }) {
+  const [more, setMore] = useState(false);
+  const known = rows.filter((r) => r.twin_pct !== undefined);
+  const gain = (r: (typeof rows)[number]) => r.twin_pct! - r.typical_pct!;
+  const best = [...known].sort((a, b) => gain(b) - gain(a))[0];
+  const worst = [...known].sort((a, b) => gain(a) - gain(b))[0];
+  if (!best) return null;
+  const low = (s: string) => s[0].toLowerCase() + s.slice(1);
+  const top = Math.max(...known.map((r) => Math.max(r.twin_pct!, r.typical_pct!)));
+  return (
+    <Card title="How well your twin knows you" icon="activity">
+      <View style={{ gap: space(3) }}>
+        <Text style={font.body}>
+          Knows you best: {low(best.label)}.
+          {worst !== best && (gain(worst) <= 0.5 ? ` Still guessing like anyone at your rating: ${low(worst.label)}.` : ` Knows you least: ${low(worst.label)}.`)}
+        </Text>
+        <Button title={more ? 'Hide the details' : 'Model details'} kind="link" onPress={() => setMore(!more)} />
+        {more && (
+          <View style={{ gap: space(3) }}>
+            {rows.map((r) => (
+              <View key={r.key} style={{ gap: 4 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space(2) }}>
+                  <Text style={[font.body, { fontWeight: '600' }]}>{r.label}</Text>
+                  <Text style={font.small}>{r.twin_pct !== undefined ? `twin ${r.twin_pct}% · typical ${r.typical_pct}% · ${r.moves} moves` : `${r.moves} test moves: too few to say`}</Text>
+                </View>
+                {r.twin_pct !== undefined && (
+                  <>
+                    <View style={{ height: 6, borderRadius: 3, width: `${(100 * r.twin_pct) / top}%`, backgroundColor: colors.accent }} />
+                    <View style={{ height: 4, borderRadius: 2, width: `${(100 * r.typical_pct!) / top}%`, backgroundColor: colors.faint }} />
+                  </>
+                )}
+              </View>
+            ))}
+            <Text style={font.tiny}>How often each guessed your exact move in games it never trained on. Small groups vary a lot from one test to the next.</Text>
+          </View>
+        )}
+      </View>
+    </Card>
+  );
+}
+
+/** Which speeds ChessTwin imports and uses, everywhere in the app. */
+function GamesUsed({ username, busy }: { username: string; busy: boolean }) {
+  const qc = useQueryClient();
+  const player = useQuery({ queryKey: ['player', username], queryFn: () => api.player(username), retry: false });
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [armed, setArmed] = useState(false);
+  const p = player.data;
+  const have = p?.games_by_speed ?? {};
+  const current = p?.speeds?.length ? p.speeds : Object.keys(have);
+  const picked = draft ?? current;
+  const dropped = Object.keys(have).filter((s) => !picked.includes(s));
+  const lost = dropped.reduce((n, s) => n + have[s], 0);
+  const changed = lost > 0 || picked.length !== current.length || picked.some((s) => !current.includes(s));
+  const working = busy || p?.import_status === 'running' || p?.analysis_status === 'running';
+  const save = useMutation({
+    mutationFn: async () => {
+      if (lost) await api.setSpeeds(username, picked);
+      return api.startImport(username, { max_games: 500, perf_types: picked });
+    },
+    onSettled: () => {
+      setDraft(null);
+      setArmed(false);
+      qc.invalidateQueries();
+    },
+  });
+  if (!p || !p.games_by_speed || username.startsWith('pgn:') || username === 'testplayer') return null;
+  const list = (xs: string[]) => xs.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return (
+    <Card title="Games ChessTwin uses" icon="filter" subtitle="Choose the speeds you care about. Later syncs fetch only these, and every page uses only these.">
+      <View style={{ gap: space(3) }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+          {['bullet', 'blitz', 'rapid', 'classical', 'correspondence'].map((s) => {
+            const on = picked.includes(s);
+            return (
+              <Pressable
+                key={s}
+                onPress={() => {
+                  setArmed(false);
+                  setDraft(on ? picked.filter((x) => x !== s) : [...picked, s]);
+                }}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                aria-checked={on}
+                style={[styles.chip, on && styles.chipOn, { minHeight: 40, justifyContent: 'center' }]}
+              >
+                <Text style={[font.small, { fontWeight: '700', color: on ? colors.limeInk : colors.ink }]}>
+                  {s[0].toUpperCase() + s.slice(1)} · {have[s] ?? 0}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {changed && picked.length > 0 && (
+          <View style={{ gap: space(2), alignItems: 'flex-start' }}>
+            {lost > 0 && (
+              <Text style={font.small}>
+                This removes your {lost} {list(dropped)} games from ChessTwin, with their analysis and saved puzzles. They stay on your chess account, and you can import them again.
+              </Text>
+            )}
+            <Button
+              title={working ? 'Busy with your games…' : save.isPending ? 'Saving…' : !lost ? `Use ${list(picked)}` : armed ? `Yes, remove ${lost} games` : `Use only ${list(picked)}`}
+              onPress={() => (lost && !armed ? setArmed(true) : save.mutate())}
+              disabled={working || save.isPending}
+            />
+          </View>
+        )}
+        {save.error && <ErrorBox error={save.error} />}
       </View>
     </Card>
   );
@@ -218,7 +413,7 @@ function Meter({ label, value, color }: { label: string; value: number; color: s
   return (
     <View style={{ gap: 4 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ color: colors.sidebarText, fontSize: 13 }}>{label}</Text>
+        <Text style={{ color: colors.sidebarText, fontFamily: sans, fontSize: 13 }}>{label}</Text>
         <Text style={{ color: '#fff', fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}%</Text>
       </View>
       <View style={{ height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.1)' }}>
@@ -264,7 +459,7 @@ function PlayTwin({ username, model, vs }: { username: string; model: TwinInfo |
   const over = game.current.isGameOver();
   const thinker = turn === me ? username : opp;
   const pred = useQuery({
-    queryKey: ['twin-predict', thinker, fen, thinker === username ? model?.trained_at : oppInfo?.trained_at],
+    queryKey: ['twin-predict', thinker, fen, thinker === username ? `${model?.trained_at}${model?.speed}` : oppInfo?.trained_at],
     queryFn: () => api.twinPredict(thinker, fen),
     enabled: showThoughts && !over,
   });
@@ -414,7 +609,7 @@ function PlayTwin({ username, model, vs }: { username: string; model: TwinInfo |
     sync();
   };
   const moves: TwinMoveOption[] = pred.data?.moves.slice(0, 5) ?? [];
-  const arrows = showThoughts && moves[0] && !over ? [{ from: moves[0].uci.slice(0, 2), to: moves[0].uci.slice(2, 4), color: colors.lime }] : [];
+  const arrows = showThoughts && moves[0] && !over ? [{ from: moves[0].uci.slice(0, 2), to: moves[0].uci.slice(2, 4), color: colors.boardAccent }] : [];
 
   return (
     <Card
@@ -608,7 +803,7 @@ function StyleSection({ username }: { username: string }) {
             <View style={{ gap: space(3) }}>{s.plan.lean_into_strengths.map((o) => <OpeningCard key={o.name} o={o} />)}</View>
           )}
         </Card>
-        <Card style={{ flex: 1 }} title="Work on your weak spots" icon="target" subtitle={s.plan.weaknesses.length ? `Your tested weak spots: ${s.plan.weaknesses.join(', ')}.` : 'What to practice next.'}>
+        <Card style={{ flex: 1 }} title="Work on your weak spots" icon="target" subtitle={s.plan.weaknesses.length ? `Suggested areas to explore: ${s.plan.weaknesses.join(', ')}.` : 'What to practice next.'}>
           <View style={{ gap: space(3) }}>
             {s.plan.focus.map((x) => (
               <View key={x.title} style={styles.focus}>
@@ -700,6 +895,7 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  speed: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', borderRadius: 999, paddingHorizontal: 14, minHeight: 36, justifyContent: 'center' },
   row: { flexDirection: 'row', gap: space(4), alignItems: 'flex-start' },
   chip: { paddingHorizontal: space(3), paddingVertical: space(1.5), borderRadius: 999, borderWidth: 1, borderColor: colors.line },
   chipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
@@ -713,7 +909,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: space(3),
     paddingVertical: space(2.5),
-    fontSize: 13,
+    fontFamily: sans, fontSize: 13,
     color: colors.ink,
     backgroundColor: colors.bg,
   },

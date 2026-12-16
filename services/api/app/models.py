@@ -84,6 +84,12 @@ class Player(Base):
     analysis_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Newest game timestamp seen (ms), so refreshes only fetch new games.
     latest_game_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # The speeds the user asked for, kept for every later sync. Empty or null: all of them.
+    speeds: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Openings (names from style.CATALOG) the player has put in their repertoire.
+    repertoire: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Look for new games every few minutes and send a debrief after each one (services/watch.py).
+    watch: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
     # passive_deletes: let the database's ON DELETE CASCADE remove games, moves and insights in one go.
     games: Mapped[list["Game"]] = relationship(back_populates="player", cascade="all, delete-orphan", passive_deletes=True)
@@ -203,6 +209,17 @@ class Insight(Base):
     computed_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class GameTraits(Base):
+    """Style measurements of one game (services/print_features.py): what both players chose, against what players of
+    their rating usually choose. Kept per game so any two periods can be compared."""
+
+    __tablename__ = "game_traits"
+
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
 class DrillAttempt(Base):
     """One try at a drill position (spaced repetition: correct answers push the next review out)."""
 
@@ -215,6 +232,26 @@ class DrillAttempt(Base):
     ply: Mapped[int] = mapped_column(Integer)
     correct: Mapped[bool] = mapped_column(Boolean)
     attempted_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class SelfPrediction(Base):
+    """One Predict Yourself position: what the player chose today, and what they thought they and their twin would play."""
+
+    __tablename__ = "self_predictions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"))
+    ply: Mapped[int] = mapped_column(Integer)
+    today_uci: Mapped[str] = mapped_column(String(5))
+    original_guess: Mapped[str] = mapped_column(String(5))
+    twin_guess: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    recalled: Mapped[bool] = mapped_column(Boolean)
+    twin_right: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Win-chance points given away by today's move and by the original one (no engine: unknown).
+    today_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    original_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class TwinModel(Base):
@@ -231,6 +268,49 @@ class TwinModel(Base):
     rating: Mapped[int] = mapped_column(Integer)
     weights: Mapped[bytes] = mapped_column(LargeBinary)  # npz: W (embed x 4096) and b (4096), float16
     metrics: Mapped[dict] = mapped_column(JSON)  # held-out accuracy, signature moves, training details
+
+
+class TwinVersion(Base):
+    """A saved twin: a copy of the trained one, or a separate model of the games from one period (a past self)."""
+
+    __tablename__ = "twin_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # snapshot|period
+    name: Mapped[str] = mapped_column(String(60))
+    trained_at: Mapped[datetime] = mapped_column(DateTime)
+    starts: Mapped[datetime] = mapped_column(DateTime)  # first and last game it learned from
+    ends: Mapped[datetime] = mapped_column(DateTime)
+    games: Mapped[int] = mapped_column(Integer)
+    positions: Mapped[int] = mapped_column(Integer)
+    rating: Mapped[int] = mapped_column(Integer)
+    base_model: Mapped[str] = mapped_column(String(64))
+    weights: Mapped[bytes] = mapped_column(LargeBinary)
+    metrics: Mapped[dict] = mapped_column(JSON)
+
+
+class EndgameAttempt(Base):
+    """One endgame played out in the trainer."""
+
+    __tablename__ = "endgame_attempts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(40))  # a lesson, or "game-<id>-<ply>" for one of the player's own
+    solved: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class CoachGoal(Base):
+    """Something the player asked the coach to keep in mind. Shown to them, and theirs to delete."""
+
+    __tablename__ = "coach_goals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class Conversation(Base):
@@ -295,3 +375,51 @@ class TwinGame(Base):
     # Engine results: the start position's eval and then one per move (White's point of view), see engine.evaluate_line.
     evals: Mapped[list | None] = mapped_column(JSON, nullable=True)
     report: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # accuracy, counts, turning point
+
+
+class GameDebrief(Base):
+    """The short message about one finished game. Written once, when the game has been analyzed."""
+
+    __tablename__ = "game_debriefs"
+
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    seen: Mapped[bool] = mapped_column(Boolean, default=False)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class ArenaEvent(Base):
+    """A match or round-robin between twins, played by the server."""
+
+    __tablename__ = "arena_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running|done|error
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class TournamentFolder(Base):
+    """Preparation for one real tournament: opponents, lines and notes."""
+
+    __tablename__ = "tournament_folders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class Student(Base):
+    """Someone this player coaches: which of their own imported players it is, with homework and notes."""
+
+    __tablename__ = "students"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)  # the coach
+    student_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    data: Mapped[dict] = mapped_column(JSON)

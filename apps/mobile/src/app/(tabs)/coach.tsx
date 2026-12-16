@@ -3,6 +3,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
+import { Goals } from '@/components/Goals';
+import { CoachBoard } from '@/components/CoachBoard';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { TopBar } from '@/components/TopBar';
 import { Button, Card, ErrorBox, Icon, PageTitle, usePhone } from '@/components/ui';
@@ -10,10 +12,12 @@ import { useAccount } from '@/lib/account';
 import { api, type ChatMessage, type SavedMessage } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
 import { loadItem, saveItem } from '@/lib/storage';
-import { colors, font, radius, space, WIDE } from '@/lib/theme';
+import { colors, font, radius, space, WIDE, sans } from '@/lib/theme';
 
 const SUGGESTIONS = [
   'What should I work on?',
+  'What mistakes do I make most?',
+  'Quiz me on a position from my games',
   'What’s my playing style, and how can I improve?',
   'Do I play the Queen’s Gambit well?',
   'How do I handle time pressure?',
@@ -21,7 +25,7 @@ const SUGGESTIONS = [
   'Do I stick to my repertoire?',
   'What are my strengths?',
 ];
-const CONSENT_KEY = 'repertoire-coach:ai-consent';
+const CONSENT_KEY = 'repertoire-coach:ai-consent-2'; // 2: positions from the games are sent too
 
 interface Turn extends ChatMessage {
   reply?: SavedMessage['reply'];
@@ -66,6 +70,7 @@ export default function Coach() {
     mutationFn: ({ q }: { q: string; at: number }) => api.chat(username!, q, chatId),
     onSuccess: (reply, { at }) => {
       qc.invalidateQueries({ queryKey: ['conversations', username] });
+      void qc.invalidateQueries({ queryKey: ['goals', username] }); // the coach can save one when asked
       if (at !== shown.current) return;
       setChatId(reply.conversation_id);
       setTurns((t) => [...t, { role: 'assistant', content: reply.answer, reply }]);
@@ -142,6 +147,7 @@ export default function Coach() {
             <Button title={`Saved chats${chats.data?.length ? ` (${chats.data.length})` : ''}`} icon="clock" kind="secondary" onPress={() => setShowChats(!showChats)} />
             {turns.length > 0 && <Button title="New chat" icon="plus" kind="secondary" onPress={startNew} disabled={send.isPending} />}
           </View>
+          {turns.length === 0 && <Goals username={username} />}
           {showChats && (
             <Card title="Saved chats" icon="clock">
               {chats.data?.length === 0 && <Text style={font.small}>Your chats about {name} will appear here.</Text>}
@@ -170,7 +176,7 @@ export default function Coach() {
             <Card>
               <Text style={font.h2}>Before you chat</Text>
               <Text style={[font.small, { marginTop: space(1) }]}>
-                Your questions and statistics about {name}'s games are sent to {status.data?.provider} ({status.data?.model}) to
+                Your questions, the goals you save, statistics about {name}'s games and positions from them are sent to {status.data?.provider} ({status.data?.model}) to
                 write answers. Nothing else about you is sent.
               </Text>
               <View style={{ marginTop: space(3), flexDirection: 'row', gap: space(3), alignItems: 'center' }}>
@@ -197,7 +203,7 @@ export default function Coach() {
           )}
 
           {turns.map((t, i) => (
-            <Bubble key={i} turn={t} />
+            <Bubble key={i} turn={t} username={username} onAsk={ask} />
           ))}
           {send.isPending && (
             <View style={styles.turnRow}>
@@ -234,7 +240,10 @@ export default function Coach() {
   );
 }
 
-function Bubble({ turn }: { turn: Turn }) {
+/** Questions sent from a board or a game name the exact position for the coach; people don't need to read that. */
+const readable = (q: string) => q.replace(/^In the position \S+ [wb] \S+ \S+( \d+ \d+)? I would/, 'Here I would').replace(/ \(game \d+, ply \d+\)/, '');
+
+function Bubble({ turn, username, onAsk }: { turn: Turn; username: string; onAsk: (q: string) => void }) {
   const phone = usePhone();
   const user = turn.role === 'user';
   const r = turn.reply;
@@ -248,7 +257,7 @@ function Bubble({ turn }: { turn: Turn }) {
       )}
       <View style={{ flex: 1, minWidth: 0, paddingLeft: phone && user ? space(10) : 0, alignItems: user ? 'flex-end' : 'flex-start', gap: space(2) }}>
         <View style={[styles.bubble, user ? styles.user : styles.coach]}>
-          <Text style={[font.body, { lineHeight: 23 }]}>{turn.content}</Text>
+          <Text style={[font.body, { lineHeight: 23 }]}>{user ? readable(turn.content) : turn.content}</Text>
           {verified && (
             <View style={styles.verified}>
               <Icon name="check-circle" size={15} color={colors.good} />
@@ -261,6 +270,12 @@ function Bubble({ turn }: { turn: Turn }) {
             </Text>
           )}
         </View>
+        {r?.boards?.map((b, i) => <CoachBoard key={i} board={b} username={username} onAsk={onAsk} />)}
+        {r?.practice && (
+          <View style={{ alignItems: 'flex-start' }}>
+            <Button title={`Practice: ${r.practice.title}`} icon="target" onPress={() => router.push({ pathname: '/drill', params: { dimension: 'concept', value: r.practice!.concept, title: r.practice!.title } })} />
+          </View>
+        )}
         {r && r.citations.length > 0 && (
           <View style={{ gap: space(1.5), maxWidth: '100%' }}>
             <Text style={[font.tiny, { fontWeight: '700', color: colors.ink }]}>Evidence</Text>
@@ -314,7 +329,7 @@ const styles = StyleSheet.create({
   turnRow: { flexDirection: 'row', gap: space(3), alignItems: 'flex-start' },
   spark: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
   bubble: { padding: space(4), borderRadius: radius.lg, maxWidth: '100%' },
-  user: { backgroundColor: colors.limeSoft, borderWidth: 1, borderColor: '#E3F0B4' },
+  user: { backgroundColor: colors.limeSoft, borderWidth: 1, borderColor: colors.limeLine },
   coach: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
   verified: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), alignSelf: 'flex-start', marginTop: space(3), backgroundColor: colors.goodSoft, borderRadius: radius.sm, paddingHorizontal: space(2.5), paddingVertical: space(1.5) },
   chatRow: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(2), borderBottomWidth: 1, borderBottomColor: colors.line },
@@ -329,7 +344,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: space(3.5),
     minHeight: 46,
-    fontSize: 16,
+    fontFamily: sans, fontSize: 16,
     color: colors.ink,
     backgroundColor: colors.bg,
   },

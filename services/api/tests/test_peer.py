@@ -53,7 +53,7 @@ def test_peer_cards_with_encoder(session, loaded, with_encoder):
     # Players at the same rating struggle there too, so with the model it's downgraded, with the reason.
     if cards["peer_phase:opening"].kind == "neutral":
         assert cards["phase:opening"].kind == "neutral"
-        assert "players at your rating" in cards["phase:opening"].claim
+        assert "players at your benchmark rating" in cards["phase:opening"].claim
 
 
 def test_no_peer_cards_without_encoder(session, loaded, monkeypatch):

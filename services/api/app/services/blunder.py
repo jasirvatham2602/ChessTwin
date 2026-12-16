@@ -53,7 +53,7 @@ def qsearch(board: chess.Board, alpha: int = -MATE, beta: int = MATE, depth: int
     return alpha
 
 
-def losses(board: chess.Board, moves: list[chess.Move]) -> list[int]:
+def losses(board: chess.Board, moves: list[chess.Move], *, against_best: bool = False) -> list[int]:
     """For each move: how much material it throws away (0 for most moves).
 
     A move loses material when, after the opponent's best captures, the mover ends up worse than both the
@@ -66,5 +66,5 @@ def losses(board: chess.Board, moves: list[chess.Move]) -> list[int]:
         v = MATE if board.is_checkmate() else -qsearch(board)
         board.pop()
         vals.append(v)
-    ref = min(max(vals), now)
+    ref = max(vals) if against_best else min(max(vals), now)
     return [max(0, ref - v) for v in vals]

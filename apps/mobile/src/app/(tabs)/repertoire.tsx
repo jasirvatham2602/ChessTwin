@@ -9,7 +9,7 @@ import { Card, Empty, ErrorBox, Loading, Screen, Segmented } from '@/components/
 import { api, type Color, type RepertoireDeviation, type RepertoireGame, type RepertoireSurprise } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
 import { TrainNav } from '@/components/SectionNav';
-import { colors, font, radius, space } from '@/lib/theme';
+import { colors, font, radius, space, sans } from '@/lib/theme';
 
 const RECENT = [
   { label: 'Last 20', value: '20' },
@@ -127,7 +127,7 @@ function DeviationCard({ d }: { d: RepertoireDeviation }) {
   const { width } = useWindowDimensions();
   const top = d.played[0];
   const arrows = [
-    { from: d.usual_uci.slice(0, 2), to: d.usual_uci.slice(2, 4), color: colors.good },
+    { from: d.usual_uci.slice(0, 2), to: d.usual_uci.slice(2, 4), color: colors.boardGood },
     ...(top ? [{ from: top.uci.slice(0, 2), to: top.uci.slice(2, 4), color: colors.mistake }] : []),
   ];
   const res = d.recent_results;
@@ -215,11 +215,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     gap: space(1),
   },
-  tileN: { fontSize: 28, fontWeight: '700' },
+  tileN: { fontFamily: sans, fontSize: 28, fontWeight: '700' },
   devWrap: { gap: space(4) },
   links: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(1) },
   link: { minHeight: 40, justifyContent: 'center', paddingHorizontal: space(3.5), borderRadius: radius.sm, borderWidth: 1, borderColor: colors.line },
-  linkText: { color: colors.accent, fontWeight: '600', fontSize: 13 },
+  linkText: { color: colors.accent, fontWeight: '600', fontFamily: sans, fontSize: 13 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

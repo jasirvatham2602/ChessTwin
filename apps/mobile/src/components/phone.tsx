@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { hovered } from '@/lib/format';
 import type { Signal } from '@/lib/insights';
-import { colors, font, radius, space } from '@/lib/theme';
+import { colors, font, radius, space, sans } from '@/lib/theme';
 
 import type { profileRows } from './Signals';
 import { Icon, fmtDelta, type IconName } from './ui';
@@ -184,8 +184,8 @@ const styles = StyleSheet.create({
   signal: { flexDirection: 'row', gap: space(3), paddingHorizontal: space(4), paddingVertical: space(3.5) },
   signalHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space(3) },
   signalFoot: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), marginTop: 2 },
-  yours: { fontSize: 15, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  theirs: { fontSize: 12, lineHeight: 15, color: colors.muted, fontVariant: ['tabular-nums'] },
+  yours: { fontFamily: sans, fontSize: 15, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  theirs: { fontFamily: sans, fontSize: 12, lineHeight: 15, color: colors.muted, fontVariant: ['tabular-nums'] },
   axis: { flexDirection: 'row', justifyContent: 'space-between' },
   barTrack: { height: 16, justifyContent: 'center', borderRadius: 4, backgroundColor: colors.bg },
 });

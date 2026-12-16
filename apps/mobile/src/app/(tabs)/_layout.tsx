@@ -2,19 +2,24 @@ import { Tabs } from 'expo-router';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Commands } from '@/components/Commands';
+import { DebriefWatcher } from '@/components/DebriefCard';
 import { NavBar } from '@/components/NavBar';
 import { colors, WIDE } from '@/lib/theme';
 
 // Pages without their own item in the phone bar or the sidebar: they highlight their section (see NavBar).
 // They stay ordinary routes (no `href: null`, which would also make them unreachable by URL); the custom
 // NavBar decides what to show.
-const HIDDEN = ['tree', 'repertoire', 'drill', 'game', 'live', 'replay'];
+const HIDDEN = ['tree', 'repertoire', 'drill', 'practice', 'endgames', 'predict', 'mistakes', 'game', 'live', 'replay', 'debrief', 'opening', 'arena', 'compare', 'folders', 'students'];
 
 export default function TabLayout() {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
   const insets = useSafeAreaInsets(); // pages have no header, so keep them clear of the notch
   return (
+    <>
+    <DebriefWatcher />
+    <Commands />
     <Tabs
       // Back means the page you came from, not always Home.
       backBehavior="history"
@@ -39,5 +44,6 @@ export default function TabLayout() {
         <Tabs.Screen key={name} name={name} />
       ))}
     </Tabs>
+    </>
   );
 }

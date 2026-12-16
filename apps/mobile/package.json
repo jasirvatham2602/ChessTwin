@@ -8,6 +8,8 @@
     "chess.js": "^1.4.0",
     "expo": "~58.1.0",
     "expo-constants": "~58.0.16",
+    "expo-font": "~58.0.12",
+    "expo-haptics": "~58.0.0",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.33",
     "expo-splash-screen": "~58.0.15",
@@ -23,6 +25,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -32,7 +36,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "build:web": "expo export --platform web",
-    "phone": "sh ../../scripts/phone.sh"
+    "phone": "sh ../../scripts/phone.sh",
+    "lint": "expo lint"
   },
   "private": true
 }

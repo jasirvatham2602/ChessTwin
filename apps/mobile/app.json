@@ -3,9 +3,9 @@
     "name": "ChessTwin",
     "slug": "repertoire-coach",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "dev.repertoirecoach.app",
@@ -40,7 +40,65 @@
           "backgroundColor": "#F6F7F3"
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-font",
+        {
+          "ios": {
+            "fonts": [
+              "./public/fonts/Inter_400Regular.ttf",
+              "./public/fonts/Inter_500Medium.ttf",
+              "./public/fonts/Inter_600SemiBold.ttf",
+              "./public/fonts/Inter_700Bold.ttf",
+              "./public/fonts/InstrumentSerif_400Regular.ttf",
+              "./public/fonts/JetBrainsMono_500Medium.ttf"
+            ]
+          },
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Inter",
+                "fontDefinitions": [
+                  {
+                    "path": "./public/fonts/Inter_400Regular.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "./public/fonts/Inter_500Medium.ttf",
+                    "weight": 500
+                  },
+                  {
+                    "path": "./public/fonts/Inter_600SemiBold.ttf",
+                    "weight": 600
+                  },
+                  {
+                    "path": "./public/fonts/Inter_700Bold.ttf",
+                    "weight": 700
+                  }
+                ]
+              },
+              {
+                "fontFamily": "Instrument Serif",
+                "fontDefinitions": [
+                  {
+                    "path": "./public/fonts/InstrumentSerif_400Regular.ttf",
+                    "weight": 400
+                  }
+                ]
+              },
+              {
+                "fontFamily": "JetBrains Mono",
+                "fontDefinitions": [
+                  {
+                    "path": "./public/fonts/JetBrainsMono_500Medium.ttf",
+                    "weight": 400
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
     ],
     "scheme": "repertoirecoach",
     "experiments": {
