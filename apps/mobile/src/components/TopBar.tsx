@@ -8,8 +8,13 @@ import { useAccount } from '@/lib/account';
 import { api, PLATFORM_LABEL, platformOf, type Player } from '@/lib/api';
 import { hovered } from '@/lib/format';
 import { goBack, isNested } from '@/lib/nav';
+import { forgetMarks } from '@/components/BoardMarks';
+import { forgetOffline } from '@/lib/offline';
 import { usePlayer } from '@/lib/player';
-import { colors, font, PHONE, radius, shadow, space, WIDE } from '@/lib/theme';
+import { colors, font, PHONE, radius, shadow, space, WIDE, sans } from '@/lib/theme';
+
+import { BellIcon, News, useNews } from './Bell';
+import { openSearch, SEARCH_KEY } from './Commands';
 
 export const RANGES: { label: string; short: string; days: number | undefined }[] = [
   { label: 'All time', short: 'All time', days: undefined },
@@ -28,6 +33,7 @@ export function TopBar({ range }: { range: boolean }) {
   const { width } = useWindowDimensions();
   const phone = width < PHONE;
   const path = usePathname();
+  const news = useNews(username);
   const player = useQuery({ queryKey: ['player', username], queryFn: () => api.player(username!), enabled: !!username, retry: false });
   const name = player.data?.display_name ?? username?.replace(/^(chesscom|pgn):/, '');
   const platform = username ? PLATFORM_LABEL[platformOf(username)] : '';
@@ -74,6 +80,25 @@ export function TopBar({ range }: { range: boolean }) {
       >
         {(close) => <PlayerMenu player={player.data} close={close} />}
       </Dropdown>
+      <Pressable
+        onPress={openSearch}
+        accessibilityRole="button"
+        accessibilityLabel="Search"
+        style={(st) => [width >= 1100 ? [styles.pill, styles.searchBox] : styles.round, hovered(st) && { borderColor: colors.lineStrong }]}
+      >
+        <Feather name="search" size={width >= 1100 ? 16 : 18} color={width >= 1100 ? colors.muted : colors.ink} />
+        {width >= 1100 && (
+          <>
+            <Text style={[font.body, { color: colors.muted, flex: 1 }]}>Search</Text>
+            {Platform.OS === 'web' && <Text style={font.tiny}>{SEARCH_KEY}</Text>}
+          </>
+        )}
+      </Pressable>
+      {!!username && (
+        <Dropdown align="right" panelWidth={360} label={news.count ? `Notifications: ${news.count} new` : 'Notifications'} trigger={<BellIcon count={news.count} />}>
+          {(close) => <News username={username} close={close} />}
+        </Dropdown>
+      )}
       {range && (
         <Dropdown
           align="right"
@@ -136,6 +161,8 @@ function PlayerMenu({ player, close }: { player: Player | undefined; close: () =
     mutationFn: () => api.deletePlayer(player!.handle),
     onSuccess: () => {
       qc.clear();
+      forgetMarks(player!.handle);
+      void forgetOffline().catch(() => {});
       setUsername(null);
       close();
       router.navigate('/');
@@ -313,14 +340,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     maxWidth: 360,
   },
+  searchBox: { width: 210 },
+  round: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   // Phones: no frame around the player and no rule under the bar, so the page itself comes first.
   phoneBar: { paddingBottom: 0, borderBottomWidth: 0, minHeight: 44 },
   phonePlayer: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), minHeight: 44 },
   phoneRange: { paddingVertical: 0, paddingHorizontal: space(3), minHeight: 44, borderRadius: radius.pill, gap: space(1.5) },
   avatar: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 15, fontWeight: '800', color: colors.accent },
-  playerName: { fontSize: 15, lineHeight: 19, fontWeight: '700', color: colors.ink },
-  platform: { fontSize: 12, lineHeight: 15, color: colors.muted },
+  avatarText: { fontFamily: sans, fontSize: 15, fontWeight: '800', color: colors.accent },
+  playerName: { fontFamily: sans, fontSize: 15, lineHeight: 19, fontWeight: '700', color: colors.ink },
+  platform: { fontFamily: sans, fontSize: 12, lineHeight: 15, color: colors.muted },
   back: { width: 44, height: 44, marginLeft: -space(2.5), marginRight: -space(1), alignItems: 'center', justifyContent: 'center' },
   panel: {
     position: 'absolute',

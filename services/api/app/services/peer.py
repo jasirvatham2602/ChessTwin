@@ -109,10 +109,24 @@ def predict_mistake(boards: list[chess.Board], ratings: list[float]) -> np.ndarr
     return predict(boards, ratings)[0]
 
 
+def comparison_rating(session: Session, player: Player) -> int | None:
+    recent = session.execute(
+        select(Game.speed, Game.player_rating).where(
+            Game.player_id == player.id, Game.player_rating.is_not(None),
+            Game.speed.in_(("blitz", "rapid")),
+        ).order_by(Game.played_at.desc(), Game.id.desc())
+    )
+    ratings = {}
+    for speed, rating in recent:
+        ratings.setdefault(speed, rating)
+    return max(ratings.values(), default=None)
+
+
 def annotate_expected(session: Session, player: Player, batch: int = 1024) -> int:
     """Fill Move.expected_mistake for the player's analyzed moves that don't have it yet."""
     if not encoder_available():
         return 0
+    baseline = comparison_rating(session, player)
     rows = session.execute(
         select(Move, Game.player_rating)
         .join(Game, Move.game_id == Game.id)
@@ -120,7 +134,6 @@ def annotate_expected(session: Session, player: Player, batch: int = 1024) -> in
             Game.player_id == player.id,
             Move.by_player.is_(True),
             Move.win_pct_loss.is_not(None),
-            (Move.expected_mistake.is_(None) | Move.position_cluster.is_(None)) if cluster_names() else Move.expected_mistake.is_(None),
             Game.player_rating.is_not(None),
         )
     ).all()
@@ -130,7 +143,7 @@ def annotate_expected(session: Session, player: Player, batch: int = 1024) -> in
     for i in range(0, len(rows), batch):
         chunk = rows[i : i + batch]
         boards = [chess.Board(f"{m.fen_before} 0 1") for m, _ in chunk]
-        probs, emb = predict(boards, [r for _, r in chunk])
+        probs, emb = predict(boards, [baseline if baseline is not None else r for _, r in chunk])
         nearest = ((emb[:, None, :] - centroids[None]) ** 2).sum(-1).argmin(1) if centroids is not None else None
         for k, ((m, _), p) in enumerate(zip(chunk, probs, strict=True)):
             m.expected_mistake = float(p)

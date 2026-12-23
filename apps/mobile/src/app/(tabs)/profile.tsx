@@ -286,7 +286,7 @@ function Breakdown({ title, rows, baseline }: { title: string; rows: BreakdownRo
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space(4), alignItems: 'flex-start' },
-  summary: { flexDirection: 'row', gap: space(3), alignItems: 'center', padding: space(4), borderRadius: radius.lg, backgroundColor: colors.limeSoft, borderWidth: 1, borderColor: '#E3F0B4' },
+  summary: { flexDirection: 'row', gap: space(3), alignItems: 'center', padding: space(4), borderRadius: radius.lg, backgroundColor: colors.limeSoft, borderWidth: 1, borderColor: colors.limeLine },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3) },
   insight: { flexGrow: 1, flexBasis: 320, minWidth: 280 },
   breakdown: { flexGrow: 1, flexBasis: 320, minWidth: 280 },

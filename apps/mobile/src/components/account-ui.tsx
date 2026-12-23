@@ -1,6 +1,6 @@
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
-import { colors, font, radius, space } from '@/lib/theme';
+import { colors, font, radius, space, sans } from '@/lib/theme';
 
 export function Field({
   label,
@@ -61,7 +61,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: space(3),
     paddingVertical: space(3),
-    fontSize: 16,
+    fontFamily: sans, fontSize: 16,
     color: colors.ink,
     backgroundColor: colors.bg,
   },

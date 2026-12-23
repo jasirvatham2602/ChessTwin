@@ -4,11 +4,18 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
-import { Board } from '@/components/Board';
+import { BigBoard } from '@/components/BigBoard';
+import { MarkCheck, type Judged } from '@/components/MarkCheck';
+import { PenBar, useMarks, type Marks } from '@/components/BoardMarks';
 import { EvalGraph } from '@/components/EvalGraph';
-import { Button, Card, ErrorBox, Icon, Loading, Screen, Tag, usePhone } from '@/components/ui';
+import { EvalBar, ExplorePanel, useExploration } from '@/components/Explore';
+import { noSelect, Sheet } from '@/components/Hold';
+import { MoveBoard, type Picked } from '@/components/MoveBoard';
+import { copyText, savePgn } from '@/components/play/pgn';
+import { Button, Card, ErrorBox, Icon, Loading, Screen, Segmented, Tag, usePhone } from '@/components/ui';
 import { api, type Color, type GameDetail, type MoveRow } from '@/lib/api';
 import { fmtClock, fmtEval, hovered } from '@/lib/format';
+import { pgnWithMarks, positionKey } from '@/lib/marks';
 import { usePlayer } from '@/lib/player';
 import { colors, font, moveLabel, radius, space } from '@/lib/theme';
 
@@ -18,6 +25,7 @@ const STRUCTURE: Record<string, string> = {
   semi_open: 'a semi-open center',
   open: 'an open center',
   opposite_castling: 'opposite-side castling',
+  endgame: 'few pieces left (an endgame)',
 };
 
 /** The player's chance of winning (0-100) after a move, from a White-POV eval (Lichess's curve). */
@@ -27,6 +35,12 @@ function winFor(m: MoveRow | undefined, color: Color): number | null {
   if (cp == null) return null;
   const c = Math.max(-1000, Math.min(1000, cp)) * (color === 'white' ? 1 : -1);
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * c)) - 1);
+}
+
+/** A FEN that chess.js and the engine can use, for the position after `ply` half-moves. */
+function fullFen(game: GameDetail, ply: number): string {
+  const fen = game.moves[ply - 1]?.fen_after ?? START;
+  return fen.split(' ').length === 4 ? `${fen} 0 ${Math.floor(ply / 2) + 1}` : fen;
 }
 
 function moveNo(ply: number) {
@@ -60,7 +74,7 @@ export default function GameReview() {
   const q = useQuery({ queryKey: ['game', username, id], queryFn: () => api.game(username!, Number(id)), enabled: !!username && !!id });
   if (q.isLoading)
     return (
-      <Screen back title="Game review">
+      <Screen back title="Look back at your game">
         <Loading label="Loading game…" />
       </Screen>
     );
@@ -71,10 +85,10 @@ export default function GameReview() {
       </Screen>
     );
   if (!q.data) return null;
-  return <Review key={`${id}-${ply}`} game={q.data} startPly={ply ? Number(ply) : 0} />;
+  return <Review key={`${id}-${ply}`} game={q.data} handle={username!} startPly={ply ? Number(ply) : 0} />;
 }
 
-function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
+function Review({ game, handle, startPly }: { game: GameDetail; handle: string; startPly: number }) {
   const n = game.moves.length;
   const costliest = useMemo(
     () =>
@@ -84,31 +98,68 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
         .slice(0, 3),
     [game.moves],
   );
-  const [ply, setPly] = useState(Math.max(0, Math.min(startPly || costliest[0]?.ply || 0, n)));
+  const [ply, setPlyOnly] = useState(Math.max(0, Math.min(startPly || costliest[0]?.ply || 0, n)));
+  // Arriving at one of the player's moves shows the position it was chosen in: that's where the better moves were.
+  const [before, setBefore] = useState(!!game.moves[ply - 1]?.by_player);
+  const [tries, setTries] = useState<Picked[]>([]);
+  // Mark, then check: while `marking`, nothing on the page gives the answer away.
+  const [marking, setMarking] = useState(false);
+  const [judged, setJudged] = useState<Judged | null>(null);
+  const go = (p: number, showBefore = false) => {
+    setMarking(false);
+    setJudged(null);
+    setPlyOnly(Math.max(0, Math.min(n, p)));
+    setBefore(showBefore);
+    setTries([]);
+  };
   const [playing, setPlaying] = useState(false);
+  const [big, setBig] = useState(false);
   const { width } = useWindowDimensions();
   const three = width >= 1640;
   const two = width >= 1000;
   const boardSize = Math.min(two ? 420 : width - 32, 480);
   const current: MoveRow | undefined = game.moves[ply - 1];
 
+  // From "before the move", the next step is the move itself.
+  const forward = () => go(before ? ply : ply + 1);
+  const back = () => go(ply - 1);
+
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') setPly((p) => Math.max(0, p - 1));
-      if (e.key === 'ArrowRight') setPly((p) => Math.min(n, p + 1));
-      if (e.key === 'Home') setPly(0);
-      if (e.key === 'End') setPly(n);
+      if (e.key === 'ArrowLeft') (tries.length ? setTries(tries.slice(0, -1)) : back());
+      if (e.key === 'ArrowRight' && !tries.length) forward();
+      if (e.key === 'Home') go(0);
+      if (e.key === 'End') go(n);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [n]);
+  });
   useEffect(() => {
     if (!playing) return;
-    if (ply >= n) return setPlaying(false);
-    const t = setTimeout(() => setPly((p) => p + 1), 800);
+    if (ply >= n && !before) return setPlaying(false);
+    const t = setTimeout(forward, 800);
     return () => clearTimeout(t);
-  }, [playing, ply, n]);
+  }, [playing, ply, n, before]);
+
+  const base = fullFen(game, before ? ply - 1 : ply);
+  const fen = tries[tries.length - 1]?.fen ?? base;
+  const marks = useMarks(fen, `${handle}:${game.id}`);
+  const playedUci = before && !tries.length ? (current?.uci ?? null) : null;
+  const view = useExploration(playing ? null : fen, playedUci);
+  // The position before the last try, to judge that try. Nearly always already known.
+  const prior = useExploration(tries.length ? (tries[tries.length - 2]?.fen ?? base) : null, tries.length === 1 && before ? (current?.uci ?? null) : null);
+  const toMove: Color = fen.split(' ')[1] === 'w' ? 'white' : 'black';
+  const play = (uci: string) => {
+    const m = new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    setTries([...tries, { uci, san: m.san, fen: m.after }]);
+  };
+  const bestUci = view.data?.lines[0]?.uci ?? current?.best_uci;
+  const arrow = (uci: string, color: string) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), color });
+  const secret = marking && !judged;
+  const arrows = secret ? [] : playedUci
+    ? [...(playedUci !== bestUci ? [arrow(playedUci, colors.mistake)] : []), ...(bestUci ? [arrow(bestUci, colors.boardGood)] : [])]
+    : [];
 
   const platform = (game.url ?? '').includes('chess.com') ? 'Chess.com' : 'Lichess';
   const result = game.result === 'win' ? 'Won' : game.result === 'loss' ? 'Lost' : 'Drew';
@@ -123,22 +174,93 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
     .filter(Boolean)
     .join(' · ');
 
+  const nav = (full: boolean) => (
+    <View style={styles.nav}>
+      <Text style={[font.body, { fontWeight: '700', flex: 1, minWidth: 0 }]} numberOfLines={1}>{tries.length ? 'Your line' : current ? `${moveNo(current.ply)}${current.san}` : 'Start'}</Text>
+      {!full && <NavButton icon="chevrons-left" onPress={() => go(0)} label="First move" />}
+      <NavButton icon="chevron-left" onPress={back} label="Previous move" />
+      <NavButton icon={playing ? 'pause' : 'play'} onPress={() => setPlaying(!playing)} label={playing ? 'Pause' : 'Play'} />
+      <NavButton icon="chevron-right" onPress={forward} label="Next move" />
+      {!full && <NavButton icon="chevrons-right" onPress={() => go(n)} label="Last move" />}
+      <NavButton icon={full ? 'minimize-2' : 'maximize-2'} onPress={() => setBig(!full)} label={full ? 'Close the big board' : 'Big board'} />
+    </View>
+  );
+  const board = (size: number) => (
+    <MoveBoard
+      key={fen}
+      fen={fen}
+      size={size}
+      orientation={game.color}
+      lastMove={tries.length ? tries[tries.length - 1].uci : before ? game.moves[ply - 2]?.uci : current?.uci}
+      arrows={arrows}
+      explain
+      marks={marks}
+      onMove={(m) => {
+        setPlaying(false);
+        setTries([...tries, m]);
+      }}
+    />
+  );
+  const bestSan = current?.best_uci && before && !tries.length ? sanOf(base, current.best_uci) : null;
+  const markCheck =
+    current?.by_player && current.best_uci && bestSan ? (
+      <MarkCheck
+        key={ply}
+        handle={handle}
+        fen={base}
+        best={{ uci: current.best_uci, san: bestSan }}
+        marks={marks}
+        on={marking}
+        done={judged}
+        onDone={(j) => (marks.setPen(false), setJudged(j))}
+        onStart={() => {
+          setPlaying(false);
+          setJudged(null);
+          setMarking(true);
+          marks.setPen(true);
+        }}
+        onStop={() => {
+          marks.setPen(false);
+          setJudged(null);
+          setMarking(false);
+        }}
+        move={{ label: `${moveNo(current.ply)}${current.san}`, grade: quality(current)?.label ?? null, bad: quality(current)?.tone === 'bad', from: winFor(game.moves[current.ply - 2], game.color), to: winFor(current, game.color) }}
+      />
+    ) : null;
   const boardCol = (
     <View style={{ gap: space(3), width: boardSize }}>
-      <Board fen={current?.fen_after ?? START} size={boardSize} orientation={game.color} lastMove={current?.uci} />
-      <View style={styles.nav}>
-        <Text style={[font.body, { fontWeight: '700', flex: 1, minWidth: 0 }]} numberOfLines={1}>{current ? `${moveNo(current.ply)}${current.san}` : 'Start'}</Text>
-        <NavButton icon="chevrons-left" onPress={() => setPly(0)} label="First move" />
-        <NavButton icon="chevron-left" onPress={() => setPly(Math.max(0, ply - 1))} label="Previous move" />
-        <NavButton icon={playing ? 'pause' : 'play'} onPress={() => setPlaying(!playing)} label={playing ? 'Pause' : 'Play'} />
-        <NavButton icon="chevron-right" onPress={() => setPly(Math.min(n, ply + 1))} label="Next move" />
-        <NavButton icon="chevrons-right" onPress={() => setPly(n)} label="Last move" />
-      </View>
+      {!secret && <EvalBar data={view.data} width={boardSize} orientation={game.color} />}
+      {board(boardSize)}
+      {nav(false)}
+      <PenBar marks={marks} />
+      {!two && markCheck}
+      {current && !tries.length && !marking && (
+        <Segmented
+          options={[
+            { value: 'before', label: `Before ${current.san}` },
+            { value: 'after', label: `After ${current.san}` },
+          ]}
+          value={before ? 'before' : 'after'}
+          onChange={(v) => go(ply, v === 'before')}
+        />
+      )}
+      {!playing && !marking && (
+        <ExplorePanel
+          q={view}
+          tries={tries}
+          before={prior.data}
+          mover={toMove === 'white' ? 'black' : 'white'}
+          playedLabel="(played)"
+          onPlay={play}
+          onJump={(count) => setTries(tries.slice(0, count))}
+          onReset={() => setTries([])}
+        />
+      )}
       {game.has_evals && (
         <Card style={{ padding: space(4) }}>
           <Text style={[font.h2, { fontSize: 16, marginBottom: space(1) }]}>Your win chance</Text>
           <Text style={[font.tiny, { marginBottom: space(2) }]}>Above the middle line you're better. Tap the graph to jump to a move.</Text>
-          <EvalGraph moves={game.moves} width={boardSize - space(8) - 2} height={120} playerColor={game.color} ply={ply} onSelect={setPly} />
+          <EvalGraph moves={game.moves} width={boardSize - space(8) - 2} height={120} playerColor={game.color} ply={ply} onSelect={go} />
         </Card>
       )}
     </View>
@@ -146,8 +268,9 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
 
   const middle = (
     <View style={two ? { flex: 1, gap: space(3), minWidth: 320 } : { gap: space(3) }}>
-      <MoveTable game={game} ply={ply} onSelect={setPly} />
-      <WhyCostly game={game} m={current} costliest={costliest} onSelect={setPly} />
+      {two && markCheck}
+      <MoveTable game={game} ply={ply} onSelect={go} />
+      {!secret && <WhyCostly game={game} m={current} costliest={costliest} onSelect={(p) => go(p, true)} />}
     </View>
   );
 
@@ -155,6 +278,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
     <View style={two ? { gap: space(3), width: three ? 340 : undefined, flex: three ? undefined : 1, minWidth: 300 } : { gap: space(3) }}>
       <CoachBox game={game} m={current} />
       <NextInPlan />
+      <MarkedPgn game={game} me={handle.replace(/^(chesscom|pgn):/, '')} marks={marks} />
       {(game.url ?? game.lichess_url) ? (
         <Button title={`Open on ${platform}`} kind="secondary" icon="external-link" onPress={() => Linking.openURL(game.url ?? game.lichess_url)} />
       ) : null}
@@ -162,7 +286,21 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
   );
 
   return (
-    <Screen back title="Game review" subtitle={subtitle}>
+    <Screen back title="Look back at your game" subtitle={subtitle}>
+      {big && (
+        <BigBoard
+          onClose={() => setBig(false)}
+          board={board}
+          controls={
+            <View style={{ gap: space(2) }}>
+              <EvalBar data={view.data} width={200} orientation={game.color} />
+              {nav(true)}
+              <PenBar marks={marks} />
+              {tries.length > 0 && <Button title="Back to the game" kind="secondary" onPress={() => setTries([])} />}
+            </View>
+          }
+        />
+      )}
       {!game.has_evals && (
         <Card>
           <Text style={font.small}>This game has no engine analysis yet, so moves aren't graded. Use the player menu (top left) to analyze your games with Stockfish.</Text>
@@ -193,6 +331,35 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
   );
 }
 
+/** Once something is drawn on a position of the game: the game with the drawings, for a coach or another site. */
+function MarkedPgn({ game, me, marks }: { game: GameDetail; me: string; marks: Marks }) {
+  const [copied, setCopied] = useState(false);
+  const fens = useMemo(() => [START, ...game.moves.map((m) => m.fen_after)], [game.moves]);
+  if (!fens.some((f) => marks.all[positionKey(f)])) return null;
+  const copy = async () => {
+    const [w, b] = game.color === 'white' ? [me, game.opp_name] : [game.opp_name, me];
+    const won = (game.result === 'win') === (game.color === 'white');
+    const text = pgnWithMarks(
+      [
+        ['Event', 'ChessTwin'],
+        ['Site', game.url ?? game.lichess_url ?? '?'],
+        ['Date', game.played_at.slice(0, 10).replaceAll('-', '.')],
+        ['White', w],
+        ['Black', b],
+        ['Result', game.result === 'draw' ? '1/2-1/2' : won ? '1-0' : '0-1'],
+      ],
+      game.moves.map((m) => m.san),
+      fens,
+      marks.all,
+    );
+    if (await copyText(text)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else await savePgn(text, `chesstwin-${game.id}.pgn`);
+  };
+  return <Button title={copied ? 'Copied' : 'Copy the game with your drawings'} kind="secondary" icon="copy" onPress={() => void copy()} />;
+}
+
 function NavButton({ icon, onPress, label }: { icon: React.ComponentProps<typeof Icon>['name']; onPress: () => void; label: string }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={(st) => [styles.navBtn, st.pressed && { backgroundColor: colors.limeSoft }, hovered(st) && { backgroundColor: colors.bg }]}>
@@ -205,6 +372,7 @@ function MoveTable({ game, ply, onSelect }: { game: GameDetail; ply: number; onS
   const scroller = useRef<ScrollViewInstance>(null);
   const phone = usePhone();
   const rowH = phone ? 46 : 40;
+  const [held, setHeld] = useState<MoveRow | null>(null);
   useEffect(() => {
     scroller.current?.scrollTo({ y: Math.max(0, (Math.ceil(ply / 2) - 3) * rowH), animated: true });
   }, [ply]);
@@ -228,10 +396,10 @@ function MoveTable({ game, ply, onSelect }: { game: GameDetail; ply: number; onS
             ? fmtEval(last.eval_after_cp)
             : '';
     rows.push(
-      <View key={i} style={[styles.tRow, phone && styles.tRowPhone, { height: rowH }, active && { backgroundColor: colors.limeSoft }, bad && !active && { backgroundColor: '#FFF6F4' }]}>
+      <View key={i} style={[styles.tRow, phone && styles.tRowPhone, { height: rowH }, active && { backgroundColor: colors.limeSoft }, bad && !active && { backgroundColor: colors.badSoft }]}>
         <Text style={[font.small, { width: phone ? 24 : 34 }]}>{i / 2 + 1}</Text>
-        <MoveCell m={w} active={ply === i + 1} onPress={() => onSelect(i + 1)} />
-        {b ? <MoveCell m={b} active={ply === i + 2} onPress={() => onSelect(i + 2)} /> : <View style={{ flex: 1 }} />}
+        <MoveCell m={w} active={ply === i + 1} onPress={() => onSelect(i + 1)} onHold={() => setHeld(w)} />
+        {b ? <MoveCell m={b} active={ply === i + 2} onPress={() => onSelect(i + 2)} onHold={() => setHeld(b)} /> : <View style={{ flex: 1 }} />}
         {phone ? (
           <View style={{ width: 82 }}>
             <Text style={[font.tiny, { color: colors.ink, fontVariant: ['tabular-nums'] }]}>{evalText}</Text>
@@ -248,6 +416,7 @@ function MoveTable({ game, ply, onSelect }: { game: GameDetail; ply: number; onS
   }
   return (
     <Card style={{ padding: 0, overflow: 'hidden' }}>
+      {held && <Sheet title={`${moveNo(held.ply)} ${held.san}`} text={aboutMove(game, held)} action={{ label: 'Show on the board', onPress: () => onSelect(held.ply) }} onClose={() => setHeld(null)} />}
       <View style={[styles.tRow, styles.tHead, phone && styles.tRowPhone]}>
         <Text style={[font.tiny, { width: phone ? 24 : 34 }]}>#</Text>
         <Text style={[font.tiny, { flex: 1 }]}>White</Text>
@@ -268,11 +437,25 @@ function MoveTable({ game, ply, onSelect }: { game: GameDetail; ply: number; onS
   );
 }
 
-function MoveCell({ m, active, onPress }: { m: MoveRow; active: boolean; onPress: () => void }) {
+/** One move in a sentence or two: the grade, the win chance before and after, and the better move. */
+function aboutMove(game: GameDetail, m: MoveRow): string {
+  const side: Color = m.ply % 2 ? 'white' : 'black';
+  const was = winFor(game.moves[m.ply - 2], side);
+  const now = winFor(m, side);
+  if (was == null || now == null) return 'This game has no engine analysis yet, so this move has no grade.';
+  const who = m.by_player ? 'Your' : `${game.opp_name}’s`;
+  const lost = was - now;
+  const best = sanOf(fullFen(game, m.ply - 1), m.best_uci);
+  const odds = lost >= 1 ? `${who} win chance went from ${Math.round(was)}% to ${Math.round(now)}%.` : `${who} win chance stayed at about ${Math.round(now)}%.`;
+  const word = lost >= 20 ? 'A blunder. ' : lost >= 10 ? 'A mistake. ' : lost >= 5 ? 'An inaccuracy. ' : 'A sound move. ';
+  return `${word}${odds}${best && best !== m.san && lost >= 5 ? ` ${best} was better.` : ''}`;
+}
+
+function MoveCell({ m, active, onPress, onHold }: { m: MoveRow; active: boolean; onPress: () => void; onHold: () => void }) {
   const l = m.by_player ? moveLabel(m.win_pct_loss) : null;
   const mark = l === 'blunder' ? '??' : l === 'mistake' ? '?' : l === 'inaccuracy' ? '?!' : '';
   return (
-    <Pressable onPress={onPress} style={{ flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }} accessibilityRole="button">
+    <Pressable onPress={onPress} onLongPress={onHold} delayLongPress={400} style={[{ flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }, noSelect]} accessibilityRole="button" accessibilityHint="Hold for an explanation">
       <Text
         style={[
           font.body,
@@ -331,7 +514,7 @@ function WhyCostly({ game, m, costliest, onSelect }: { game: GameDetail; m: Move
       <View style={{ padding: space(phone ? 4 : 5), gap: space(4) }}>
         {best && best !== m.san && (
           <Reason icon="award" title={`Better was ${moveNo(m.ply)}${best}`}>
-            The engine's choice in this position. You can replay it in a drill from the Train tab.
+            The engine's choice in this position. Play it on the board to see what it does, or try your own idea.
           </Reason>
         )}
         <Reason icon="trending-down" title={`Winning chance dropped ${Math.round(m.win_pct_loss ?? 0)} points`}>
@@ -339,15 +522,15 @@ function WhyCostly({ game, m, costliest, onSelect }: { game: GameDetail; m: Move
           {m.clock_cs != null ? ` You had ${fmtClock(m.clock_cs)} on the clock${m.time_pressure ? ', which counts as time trouble' : ''}.` : ''}
         </Reason>
         {(m.position_type || m.structure) && (
-          <Reason icon="crosshair" title={m.position_type ? `Position type: ${m.position_type}` : `A position with ${STRUCTURE[m.structure!] ?? m.structure}`}>
+          <Reason icon="crosshair" title={m.position_type ? `Position type: ${m.position_type}` : m.structure === 'endgame' ? 'This was an endgame' : `A position with ${STRUCTURE[m.structure!] ?? m.structure}`}>
             {expected != null
               ? `Players at your rating go wrong in positions like this about ${expected}% of the time${expected >= 20 ? ', so it was a hard one' : expected <= 8 ? ', so most would have found a safe move' : ''}.`
               : m.structure
-                ? `It had ${STRUCTURE[m.structure] ?? m.structure}. Check your profile to see how you do in these positions overall.`
+                ? `${m.structure === 'endgame' ? '' : `It had ${STRUCTURE[m.structure] ?? m.structure}. `}Check your profile to see how you do in these positions overall.`
                 : ''}
           </Reason>
         )}
-        <HabitOrSlip fen={before} m={m} best={best} />
+        <HabitOrSlip fen={before} m={m} best={best} speed={game.speed} />
         {m.structure && (
           <Button
             title="Practice related positions"
@@ -362,10 +545,10 @@ function WhyCostly({ game, m, costliest, onSelect }: { game: GameDetail; m: Move
 }
 
 /** Would the player's Chess twin have made this move too? A habit is worth studying; a slip is about focus or the clock. */
-function HabitOrSlip({ fen, m, best }: { fen: string; m: MoveRow; best: string | null }) {
+function HabitOrSlip({ fen, m, best, speed }: { fen: string; m: MoveRow; best: string | null; speed: string }) {
   const { username } = usePlayer();
   const full = fen.split(' ').length === 4 ? `${fen} 0 1` : fen;
-  const q = useQuery({ queryKey: ['twin-predict', username, full], queryFn: () => api.twinPredict(username!, full), enabled: !!username, retry: false });
+  const q = useQuery({ queryKey: ['twin-predict', username, full, speed], queryFn: () => api.twinPredict(username!, full, speed), enabled: !!username, retry: false });
   if (!q.data || q.data.game_over) return null;
   const mine = q.data.moves.find((x) => x.san === m.san);
   const pct = mine?.pct ?? 0;
@@ -400,7 +583,9 @@ function Reason({ icon, title, children }: { icon: React.ComponentProps<typeof I
 
 function CoachBox({ game, m }: { game: GameDetail; m: MoveRow | undefined }) {
   const opening = game.opening_name?.split(':')[0];
+  const moveName = m ? `${Math.ceil(m.ply / 2)}${m.ply % 2 ? '.' : '...'} ${m.san}` : '';
   const qs = [
+    ...(m?.by_player ? [`Explain my move ${moveName} against ${game.opp_name} on the board (game ${game.id}, ply ${m.ply})`] : []),
     game.result === 'loss' ? 'What should I work on?' : 'What are my strengths?',
     opening ? `Do I play the ${opening} well?` : 'How are my openings?',
     m?.time_pressure ? 'How do I handle time pressure?' : 'How are my endgames?',
@@ -410,7 +595,7 @@ function CoachBox({ game, m }: { game: GameDetail; m: MoveRow | undefined }) {
       <View style={{ gap: space(2) }}>
         {qs.map((q) => (
           <Pressable key={q} onPress={() => router.push({ pathname: '/coach', params: { q } })} accessibilityRole="button" style={(st) => [styles.ask, hovered(st) && { backgroundColor: colors.lime }]}>
-            <Text style={[font.body, { flex: 1, color: colors.limeInk }]}>{q}</Text>
+            <Text style={[font.body, { flex: 1, color: colors.limeInk }]}>{q.replace(/ \(game \d+, ply \d+\)$/, '')}</Text>
             <Icon name="arrow-up-right" size={16} color={colors.limeInk} />
           </Pressable>
         ))}

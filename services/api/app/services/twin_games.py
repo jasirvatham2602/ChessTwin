@@ -245,12 +245,16 @@ def judge(game: TwinGame) -> list[dict]:
         return []
     out = []
     before = _start_cp(game)
-    for i, ((_, uci, _), entry) in enumerate(zip(game.moves, game.evals[1:], strict=True)):
+    for i, ((san, uci, _), entry) in enumerate(zip(game.moves, game.evals[1:], strict=True)):
         after = _white_cp(entry)
         best = entry.get("best")
         loss = label = None
-        if before is not None and after is not None:
-            sign = 1 if (i % 2 == 0) == _white_first(game) else -1
+        sign = 1 if (i % 2 == 0) == _white_first(game) else -1
+        if san.endswith("#"):  # SAN was generated from the validated legal move.
+            entry = {"mate": sign}
+            after = mate_to_cp(sign)
+            best, loss, label = uci, 0.0, "best"
+        elif before is not None and after is not None:
             # Playing the engine's own choice loses nothing: a drop there is the engine changing its mind.
             loss = 0.0 if uci == best else round(max(0.0, win_pct(sign * before) - win_pct(sign * after)), 1)
             label = (
@@ -332,7 +336,10 @@ def game_out(game: TwinGame) -> dict:
         moves.append(
             {"ply": i + 1, "san": san, "uci": uci, "fen_before": fen_before, "fen_after": board.fen(), "clock_ms": clock, "by_player": by_player, **j, "best_san": best_san}
         )
-    return {**summary_out(game), "moves": moves}
+    summary = summary_out(game)
+    if judged and moves[-1]["san"].endswith("#"):
+        summary["analysis"].update(make_report(game))
+    return {**summary, "moves": moves}
 
 
 def get_game(session: Session, player: Player, game_id: int) -> TwinGame | None:
@@ -349,6 +356,27 @@ def list_games(session: Session, player: Player) -> list[TwinGame]:
             .limit(LIST_LIMIT)
         )
     )
+
+
+BOARDS = 60
+
+
+def boards(session: Session, player: Player) -> list[dict]:
+    """Each game's moves and, if it was analyzed, White's evaluation after each of them: [centipawns, mate]."""
+    rows = session.scalars(select(TwinGame).where(TwinGame.player_id == player.id).order_by(TwinGame.id.desc()).limit(BOARDS))
+    out = []
+    for g in rows:
+        white = g.color == "white"
+        evals = None
+        if g.evals and len(g.evals) == len(g.moves) + 1:
+            evals = [[_white_cp(e) or 0, e.get("mate")] for e in g.evals[1:]]
+        won = (g.result == "win") == white
+        out.append({
+            "id": g.id, "white": "You" if white else g.opp_name, "black": g.opp_name if white else "You", "orientation": g.color, "startFen": g.start_fen,
+            "result": "1/2-1/2" if g.result == "draw" else "1-0" if won else "0-1", "note": " · ".join([g.time_control or "no clock", g.created_at.strftime("%b %-d")]),
+            "moves": [m[0] for m in g.moves], "evals": evals,
+        })
+    return out
 
 
 def stats(session: Session, player: Player) -> dict:

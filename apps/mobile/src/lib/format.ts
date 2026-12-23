@@ -50,3 +50,8 @@ export function explainResult(s: ResultStats): string | null {
 export function hovered(state: object): boolean {
   return !!(state as { hovered?: boolean }).hovered;
 }
+
+/** "2025-10" -> "Oct 2025" */
+export function monthName(m: string): string {
+  return new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+}

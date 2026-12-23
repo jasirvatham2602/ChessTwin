@@ -6,7 +6,7 @@ import time
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -136,6 +136,11 @@ class GoogleStart(BaseModel):
     password: str | None = Field(default=None, max_length=200)  # to link
 
 
+class AppCode(BaseModel):
+    code: Text
+    verifier: Text
+
+
 class NewPassword(BaseModel):
     current: str | None = Field(default=None, max_length=200)
     password: Text
@@ -218,13 +223,38 @@ def google_start(body: GoogleStart, request: Request, session: Db):
     return res
 
 
+@router.get("/auth/google/app", dependencies=[Depends(_on)])
+def google_app(request: Request, challenge: Annotated[str, Query(pattern="^[A-Za-z0-9_-]{43}$")]):
+    """Where the phone app sends the phone's browser. New accounts need the website on invite-only servers."""
+    if not google.enabled():
+        return RedirectResponse(f"{google.APP_LINK}?error=off", status_code=303)
+    url, flow = google.begin(not settings.invite_only, None, challenge)
+    res = RedirectResponse(url, status_code=303)
+    res.headers.append("set-cookie", cookie_header(request.scope, flow, google.MAX_AGE, FLOW_COOKIE, "/auth/google"))
+    res.headers["cache-control"] = "no-store"
+    return res
+
+
+@router.post("/auth/google/redeem", dependencies=[Depends(_on)])
+def google_redeem(body: AppCode, request: Request, session: Db):
+    sign_in_limit.take(f"app {_who(request)}")
+    user_id = google.redeem(body.code, body.verifier)
+    user = session.get(User, user_id) if user_id else None
+    if user is None:
+        raise HTTPException(401, "That sign-in ran out. Please try again.")
+    return _signed_in(request, session, user)
+
+
 @router.get("/auth/google/callback", dependencies=[Depends(_on)])
 def google_callback(request: Request, session: Db, state: str = "", code: str = "", error: str = ""):
-    linking = False
+    linking, app, signed = False, False, ""
 
     def back(problem: str | None = None, new: bool = False) -> RedirectResponse:
         page = "/account" if linking else "/"
-        where = f"{page}?sign_in_error={quote(problem)}" if problem else "/account?welcome=1" if new else page
+        if app:
+            where = f"{google.APP_LINK}?error={quote(problem)}" if problem else f"{google.APP_LINK}?code={signed}"
+        else:
+            where = f"{page}?sign_in_error={quote(problem)}" if problem else "/account?welcome=1" if new else page
         res = RedirectResponse(where, status_code=303)
         res.headers.append("set-cookie", cookie_header(request.scope, "", 0, FLOW_COOKIE, "/auth/google"))
         res.headers["cache-control"] = "no-store"
@@ -233,10 +263,14 @@ def google_callback(request: Request, session: Db, state: str = "", code: str = 
     if not google.enabled():
         return back("off")
     if error or not code:
+        try:
+            app = bool(google.read_flow(read_cookie(dict(request.headers), FLOW_COOKIE) or "", state).get("app"))
+        except Exception:
+            app = False
         return back("cancelled")
     try:
         flow = google.read_flow(read_cookie(dict(request.headers), FLOW_COOKIE) or "", state)
-        linking = flow["link"] is not None
+        linking, app = flow["link"] is not None, bool(flow.get("app"))
         claims = google.finish(flow, code)
     except Exception as exc:  # never show details of a failed sign-in
         log.warning("Google sign-in failed: %s", exc)
@@ -267,6 +301,9 @@ def google_callback(request: Request, session: Db, state: str = "", code: str = 
             daily_limit.take("all")
         except AccountError:
             return back("failed")
+    if app:
+        signed = google.app_code(user.id, flow["app"])
+        return back()  # the browser itself stays signed out
     res = back(new=new)
     res.headers.append("set-cookie", cookie_header(request.scope, accounts.start_session(session, user)))
     return res

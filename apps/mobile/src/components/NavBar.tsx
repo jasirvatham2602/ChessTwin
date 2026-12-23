@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import type { BottomTabBarProps } from 'expo-router/tabs';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { AccessibilityInfo, Animated, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
@@ -11,7 +11,8 @@ import { useAccount } from '@/lib/account';
 import { api, PLATFORM_LABEL, platformOf } from '@/lib/api';
 import { hovered } from '@/lib/format';
 import { usePlayer } from '@/lib/player';
-import { colors, radius, space } from '@/lib/theme';
+import { loadItem, saveItem } from '@/lib/storage';
+import { colors, radius, space, sans } from '@/lib/theme';
 
 import { Logo, Wordmark } from './Logo';
 
@@ -25,49 +26,21 @@ interface NavItem {
   also?: string[];
 }
 
-/** The desktop sidebar: every section, in groups. */
-export const NAV_GROUPS: { title: string | null; items: NavItem[] }[] = [
-  { title: null, items: [{ route: 'index', label: 'Home', icon: 'home' }] },
-  {
-    title: 'Play',
-    items: [
-      { route: 'play', label: 'Play a game', icon: 'play', also: ['live', 'replay'] },
-      { route: 'twin', label: 'Chess twin', icon: 'cpu' },
-    ],
-  },
-  {
-    title: 'Analyze',
-    items: [
-      { route: 'games', label: 'Games', icon: 'grid', also: ['game'] },
-      { route: 'profile', label: 'Profile', icon: 'bar-chart-2' },
-      { route: 'openings', label: 'Openings & tree', icon: 'git-branch', also: ['tree'] },
-      { route: 'prep', label: 'Opponent prep', icon: 'crosshair' },
-    ],
-  },
-  {
-    title: 'Train',
-    items: [
-      { route: 'study', label: 'Study & drills', icon: 'target', also: ['drill'] },
-      { route: 'repertoire', label: 'Repertoire check', icon: 'check-square' },
-    ],
-  },
-  { title: 'Coach', items: [{ route: 'coach', label: 'Ask the coach', icon: 'message-circle' }] },
-];
-
-/** The phone bar: four quiet tabs around the Play button. Everything else is one tap away under More. */
 export const TABS: NavItem[] = [
   { route: 'index', label: 'Home', icon: 'home' },
-  { route: 'games', label: 'Games', icon: 'grid', also: ['game'] },
-  { route: 'play', label: 'Play', icon: 'play', also: ['live', 'replay'] },
-  { route: 'study', label: 'Train', icon: 'target', also: ['drill', 'repertoire'] },
-  { route: 'more', label: 'More', icon: 'menu', also: ['profile', 'openings', 'tree', 'prep', 'twin', 'coach'] },
+  { route: 'twin', label: 'My Twin', icon: 'user', also: ['profile', 'compare', 'report'] },
+  { route: 'play', label: 'Play', icon: 'play', also: ['live', 'replay', 'arena', 'challenge', 'friends', 'guess'] },
+  { route: 'games', label: 'Analyze', icon: 'bar-chart-2', also: ['game', 'tree', 'openings', 'opening', 'prep', 'debrief', 'folders', 'students'] },
+  { route: 'study', label: 'Train', icon: 'target', also: ['drill', 'practice', 'endgames', 'predict', 'mistakes', 'repertoire'] },
+  { route: 'coach', label: 'Coach', icon: 'message-circle' },
 ];
+export const NAV_GROUPS: { title: string | null; items: NavItem[] }[] = [{title:null,items:TABS}];
 
 const owner = (items: NavItem[], current: string) => items.find((n) => n.route === current || n.also?.includes(current))?.route;
 
 export function NavBar({ state, navigateToTab, wide }: BottomTabBarProps & { wide: boolean }) {
   const current = state.routes[state.index].name;
-  if (current === 'live') return null; // a game in progress has the whole screen
+  if (current === 'live' || (current === 'report' && !wide)) return null; // a game in progress has the whole screen, and so does the monthly story
   const go = (route: string) => {
     const r = state.routes.find((x) => x.name === route);
     if (r) navigateToTab(r.key);
@@ -77,22 +50,29 @@ export function NavBar({ state, navigateToTab, wide }: BottomTabBarProps & { wid
 
 /* ------------------------------------------------------------------ desktop */
 
+const SLIM = 'repertoire-coach:slim-sidebar';
+
 function Sidebar({ current, go }: { current: string; go: (r: string) => void }) {
   const { username } = usePlayer();
   const { user } = useAccount();
+  const [slim, setSlim] = useState(() => loadItem(SLIM) === '1');
+  const toggle = () => {
+    saveItem(SLIM, slim ? null : '1');
+    setSlim(!slim);
+  };
   const player = useQuery({ queryKey: ['player', username], queryFn: () => api.player(username!), enabled: !!username, retry: false });
   const name = player.data?.display_name ?? username?.replace(/^(chesscom|pgn):/, '');
   const active = owner(NAV_GROUPS.flatMap((g) => g.items), current);
   return (
-    <View style={styles.sidebar} role="navigation">
+    <View style={[styles.sidebar, slim && styles.slim]} role="navigation">
       <View style={styles.logo}>
         <Logo size={34} />
-        <Wordmark size={18} color="#fff" />
+        {!slim && <Wordmark size={21} color="#E8D5A4" />}
       </View>
       <ScrollView style={{ flex: 1, marginTop: space(4) }} contentContainerStyle={{ paddingBottom: space(4) }} showsVerticalScrollIndicator={false}>
         {NAV_GROUPS.map((g, i) => (
           <View key={g.title ?? i} style={{ gap: 2 }}>
-            {g.title && <Text style={styles.group}>{g.title}</Text>}
+            {g.title && !slim && <Text style={styles.group}>{g.title}</Text>}
             {g.items.map((n) => {
               const on = n.route === active;
               return (
@@ -102,10 +82,12 @@ function Sidebar({ current, go }: { current: string; go: (r: string) => void }) 
                   accessibilityRole="link"
                   accessibilityState={{ selected: on }}
                   aria-selected={on}
-                  style={(st) => [styles.item, on ? styles.itemActive : hovered(st) && { backgroundColor: colors.sidebarHover }]}
+                  accessibilityLabel={n.label}
+                  {...(slim ? { title: n.label } : {})}
+                  style={(st) => [styles.item, slim && styles.itemSlim, on ? styles.itemActive : hovered(st) && { backgroundColor: colors.sidebarHover }]}
                 >
-                  <Feather name={n.icon} size={18} color={on ? colors.limeInk : colors.sidebarMuted} />
-                  <Text style={[styles.itemText, on && { color: colors.limeInk, fontWeight: '700' }]}>{n.label}</Text>
+                  <Feather name={n.icon} size={18} color={on ? colors.limeInk : colors.sidebarText} />
+                  {!slim && <Text style={[styles.itemText, on && { color: colors.limeInk, fontWeight: '700' }]}>{n.label}</Text>}
                 </Pressable>
               );
             })}
@@ -113,33 +95,37 @@ function Sidebar({ current, go }: { current: string; go: (r: string) => void }) 
         ))}
       </ScrollView>
       <View style={styles.sidebarFoot}>
-        {user && <FootLink icon="settings" label={`Account (${user.username})`} onPress={() => router.push('/account')} />}
-        <FootLink icon="shield" label="How your data is handled" onPress={() => router.push('/privacy')} />
-        <View style={styles.account}>
+        <FootLink slim={slim} icon={slim ? 'chevrons-right' : 'chevrons-left'} label={slim ? 'Show the sidebar' : 'Hide the sidebar'} onPress={toggle} />
+        {user && <FootLink slim={slim} icon="settings" label={`Account (${user.username})`} onPress={() => router.push('/account')} />}
+        <FootLink slim={slim} icon="sliders" label="Settings" onPress={() => router.navigate('/more')} />
+        <FootLink slim={slim} icon="shield" label="Your data" onPress={() => router.push('/privacy')} />
+        <View style={[styles.account, slim && { paddingHorizontal: 0, justifyContent: 'center' }]}>
           <View style={styles.avatar}>
-            <Text style={{ color: colors.sidebarText, fontWeight: '700' }}>{(name ?? '?')[0]?.toUpperCase()}</Text>
+            <Text style={{ color: colors.ink, fontWeight: '700' }}>{(name ?? '?')[0]?.toUpperCase()}</Text>
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
+          {!slim && <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: colors.sidebarText, fontWeight: '600' }} numberOfLines={1}>
               {name ?? 'No player yet'}
             </Text>
-            <Text style={{ color: colors.sidebarMuted, fontSize: 12 }} numberOfLines={1}>
+            <Text style={{ color: colors.sidebarMuted, fontFamily: sans, fontSize: 12 }} numberOfLines={1}>
               {username ? `${PLATFORM_LABEL[platformOf(username)]} · ${player.data?.games_stored ?? 0} games` : 'Enter a username on Home'}
             </Text>
-          </View>
+          </View>}
         </View>
       </View>
     </View>
   );
 }
 
-function FootLink({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+function FootLink({ icon, label, onPress, slim }: { icon: IconName; label: string; slim: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="link" style={(st) => [styles.footLink, hovered(st) && { backgroundColor: colors.sidebarHover }]}>
+    <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={label} {...(slim ? { title: label } : {})} style={(st) => [styles.footLink, slim && styles.itemSlim, hovered(st) && { backgroundColor: colors.sidebarHover }]}>
       <Feather name={icon} size={16} color={colors.sidebarMuted} />
-      <Text style={{ color: colors.sidebarMuted, fontSize: 13.5, flex: 1 }} numberOfLines={1}>
-        {label}
-      </Text>
+      {!slim && (
+        <Text style={{ color: colors.sidebarMuted, fontFamily: sans, fontSize: 13.5, flex: 1 }} numberOfLines={1}>
+          {label}
+        </Text>
+      )}
     </Pressable>
   );
 }
@@ -170,12 +156,12 @@ function BottomBar({ current, go }: { current: string; go: (r: string) => void }
           >
             {play ? (
               <View style={[styles.playTile, on && { backgroundColor: colors.lime }]}>
-                <Pawn color={on ? colors.limeInk : colors.lime} />
+                <Pawn color={on ? colors.limeInk : colors.onAccentSoft} />
               </View>
             ) : (
               <TabIcon icon={n.icon} on={on} reduced={reduced} />
             )}
-            <Text style={[styles.tabText, on && styles.tabTextOn]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            <Text style={[styles.tabText, on && styles.tabTextOn]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>
               {n.label}
             </Text>
           </Pressable>
@@ -187,7 +173,7 @@ function BottomBar({ current, go }: { current: string; go: (r: string) => void }
 
 /** The icon on a lime pill that grows out from the middle when its tab is chosen. */
 function TabIcon({ icon, on, reduced }: { icon: IconName; on: boolean; reduced: boolean }) {
-  const t = useRef(new Animated.Value(on ? 1 : 0)).current;
+  const [t] = useState(() => new Animated.Value(on ? 1 : 0));
   useEffect(() => {
     const a = Animated.timing(t, { toValue: on ? 1 : 0, duration: reduced ? 0 : 160, useNativeDriver: Platform.OS !== 'web' });
     a.start();
@@ -242,11 +228,13 @@ function useReducedMotion() {
 }
 
 const styles = StyleSheet.create({
-  sidebar: { width: 248, backgroundColor: colors.sidebar, paddingHorizontal: space(3), paddingTop: space(5), paddingBottom: space(4) },
+  sidebar: { width: 198, backgroundColor: colors.sidebar, paddingHorizontal: space(3), paddingTop: space(5), paddingBottom: space(4) },
+  slim: { width: 66, paddingHorizontal: space(2) },
+  itemSlim: { justifyContent: 'center', paddingHorizontal: 0 },
   logo: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), paddingHorizontal: space(2) },
   group: {
-    color: colors.sidebarMuted,
-    fontSize: 12.5,
+    color: colors.muted,
+    fontFamily: sans, fontSize: 12.5,
     fontWeight: '600',
     paddingHorizontal: space(3.5),
     paddingTop: space(4),
@@ -254,11 +242,11 @@ const styles = StyleSheet.create({
   },
   item: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(3.5), minHeight: 42, borderRadius: radius.md },
   itemActive: { backgroundColor: colors.lime },
-  itemText: { color: colors.sidebarText, fontSize: 15, fontWeight: '500' },
+  itemText: { color: colors.sidebarText, fontFamily: sans, fontSize: 15, fontWeight: '500' },
   sidebarFoot: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)', paddingTop: space(2) },
   footLink: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), paddingHorizontal: space(3), minHeight: 38, borderRadius: radius.md },
   account: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(3), paddingTop: space(3) },
-  avatar: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.sidebarHover, alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
 
   bottom: {
     flexDirection: 'row',
@@ -269,13 +257,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: space(2),
   },
   tab: { flex: 1, alignItems: 'center', gap: 3, minHeight: 48 },
-  tabIcon: { width: 52, height: 28, alignItems: 'center', justifyContent: 'center' },
+  tabIcon: { width: '95%', maxWidth: 52, height: 28, alignItems: 'center', justifyContent: 'center' },
   tabPill: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: 14, backgroundColor: colors.lime },
-  tabText: { fontSize: 11.5, lineHeight: 15, fontWeight: '600', color: colors.muted },
+  tabText: { fontFamily: sans, fontSize: 11, lineHeight: 15, fontWeight: '600', color: colors.muted },
   tabTextOn: { color: colors.ink, fontWeight: '700' },
   // 56 px with its white ring; rises out of the bar so that its label lines up with the others.
   playTile: {
-    width: 56,
+    width: 46,
     height: 56,
     marginTop: -28,
     borderRadius: 20,

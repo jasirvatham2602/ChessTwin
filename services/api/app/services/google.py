@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 import time
 from urllib.parse import urlencode
 
@@ -43,7 +44,7 @@ def _sign(body: str) -> str:
     return _b64(hmac.digest(settings.session_secret.encode(), f"google|{body}".encode(), "sha256"))
 
 
-def begin(invited: bool, link_user_id: int | None) -> tuple[str, str]:
+def begin(invited: bool, link_user_id: int | None, app: str | None = None) -> tuple[str, str]:
     """(where to send the browser, a signed cookie that ties the answer to this browser)."""
     flow = {
         "state": secrets.token_urlsafe(24),
@@ -51,6 +52,7 @@ def begin(invited: bool, link_user_id: int | None) -> tuple[str, str]:
         "verifier": secrets.token_urlsafe(48),
         "invited": invited,
         "link": link_user_id,
+        "app": app,  # the phone app's challenge: the answer goes back to it as a one-time code
         "exp": int(time.time()) + MAX_AGE,
     }
     body = _b64(json.dumps(flow).encode())
@@ -66,6 +68,29 @@ def begin(invited: bool, link_user_id: int | None) -> tuple[str, str]:
         "prompt": "select_account",
     })
     return url, f"{body}.{_sign(body)}"
+
+
+# The phone app opens the sign-in in the phone's own browser, which can't hand it a cookie. It gets a code instead: good
+# for one use, for a minute, and only together with the secret that the app kept (as in RFC 7636).
+APP_LINK = "repertoirecoach://signed-in"
+_codes: dict[str, tuple[int, str, float]] = {}
+_codes_lock = threading.Lock()
+
+
+def app_code(user_id: int, challenge: str) -> str:
+    code = secrets.token_urlsafe(32)
+    with _codes_lock:
+        for k in [k for k, v in _codes.items() if v[2] < time.time()]:
+            del _codes[k]
+        _codes[code] = (user_id, challenge, time.time() + 60)
+    return code
+
+
+def redeem(code: str, verifier: str) -> int | None:
+    with _codes_lock:
+        user_id, challenge, until = _codes.pop(code, (None, "", 0))
+    ok = hmac.compare_digest(challenge.encode(), _b64(hashlib.sha256(verifier.encode()).digest()).encode())
+    return user_id if ok and until >= time.time() else None
 
 
 def read_flow(cookie: str, state: str) -> dict:

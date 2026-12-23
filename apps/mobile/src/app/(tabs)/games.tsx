@@ -1,40 +1,49 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
+import { GameFilters, type GameFilter } from '@/components/GameFilters';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { TopBar } from '@/components/TopBar';
-import { Button, Empty, ErrorBox, Icon, Loading, PageTitle, Segmented, usePhone } from '@/components/ui';
+import { Button, Chip, Empty, ErrorBox, Icon, Loading, PageTitle, SectionLinks, Segmented, Tag, usePhone } from '@/components/ui';
 import { api, type Color, type GameSummary } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
-import { colors, font, space, WIDE } from '@/lib/theme';
+import { colors, font, space, WIDE, sans } from '@/lib/theme';
 
 const PAGE = 40;
+const EXAMPLES = ['Endgames I lost', 'Games where I hung a piece', 'Threw away a winning position', 'Wins against stronger players', 'Closed center wins'];
 type ColorOpt = 'all' | Color;
 type ResultOpt = 'all' | 'win' | 'draw' | 'loss';
 
 export default function Games() {
   const { username, days } = usePlayer();
   const { width } = useWindowDimensions();
-  const params = useLocalSearchParams<{ opening?: string; color?: string }>();
+  const params = useLocalSearchParams<{ opening?: string; color?: string; q?: string }>();
   const [color, setColor] = useState<ColorOpt>('all');
   const [result, setResult] = useState<ResultOpt>('all');
-  const [opening, setOpening] = useState<string | undefined>(undefined);
+  const [filter, setFilter] = useState<GameFilter>({});
+  const [draft, setDraft] = useState('');
+  const [words, setWords] = useState('');
 
   // Arriving from the Openings tab pre-fills the filters.
   useEffect(() => {
-    if (params.opening) setOpening(params.opening);
+    if (params.opening) setFilter((f) => ({ ...f, opening: params.opening }));
+    if (params.q) {
+      setDraft(params.q);
+      setWords(params.q);
+    }
     if (params.color === 'white' || params.color === 'black') setColor(params.color);
-  }, [params.opening, params.color]);
+  }, [params.opening, params.color, params.q]);
 
   const q = useInfiniteQuery({
-    queryKey: ['games', username, color, result, opening, days],
+    queryKey: ['games', username, color, result, filter, words, days],
     queryFn: ({ pageParam }) =>
       api.games(username!, {
         color: color === 'all' ? undefined : color,
         result: result === 'all' ? undefined : result,
-        opening,
+        ...filter,
+        q: words || undefined,
         days,
         limit: PAGE,
         offset: pageParam,
@@ -49,7 +58,8 @@ export default function Games() {
 
   if (!username) return <NeedsPlayer />;
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
-  const total = q.data?.pages[0]?.total;
+  const found = q.data?.pages[0];
+  const total = found?.total;
 
   return (
     <FlatList
@@ -61,10 +71,63 @@ export default function Games() {
       ListHeaderComponent={
         <View style={{ gap: space(3), marginBottom: space(2) }}>
           <TopBar range />
+          <SectionLinks path="/games" narrow={width < WIDE} />
           <PageTitle
             title="Games"
             subtitle={`${total != null ? `${total.toLocaleString()} games. ` : ''}Open one for a move-by-move review with the moments that cost you.`}
           />
+          <View style={styles.search}>
+            <Icon name="search" size={18} color={colors.muted} />
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              onSubmitEditing={() => setWords(draft.trim())}
+              placeholder="Losses with Black in time trouble"
+              placeholderTextColor={colors.faint}
+              accessibilityLabel="Search your games in plain words"
+              returnKeyType="search"
+              maxLength={200}
+              style={styles.input}
+            />
+            {!!(draft || words) && (
+              <Pressable
+                onPress={() => {
+                  setDraft('');
+                  setWords('');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Clear the search"
+                hitSlop={10}
+              >
+                <Icon name="x" size={18} color={colors.muted} />
+              </Pressable>
+            )}
+            <Button title="Search" onPress={() => setWords(draft.trim())} />
+          </View>
+          {!!words && found && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space(1.5) }}>
+              {found.understood.map((l) => (
+                <Tag key={l} label={l} tone="info" />
+              ))}
+              {!found.understood.length && <Text style={font.small}>I didn’t recognize a filter in that, so these are all your games.</Text>}
+              {found.ignored.length > 0 && <Text style={font.small}>Not used: {found.ignored.join(', ')}</Text>}
+            </View>
+          )}
+          {!words && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(1.5) }}>
+              {EXAMPLES.map((e) => (
+                <Chip
+                  key={e}
+                  label={e}
+                  active={false}
+                  onPress={() => {
+                    setDraft(e);
+                    setWords(e);
+                  }}
+                />
+              ))}
+            </View>
+          )}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
             <Segmented
               options={[
@@ -86,15 +149,7 @@ export default function Games() {
               onChange={setResult}
             />
           </View>
-          {opening && (
-            <View style={styles.filter}>
-              <Text style={[font.small, { flexShrink: 1, color: colors.ink, fontWeight: '600' }]}>Opening: {opening}</Text>
-              <Pressable onPress={() => setOpening(undefined)} accessibilityRole="button" accessibilityLabel="Clear the opening filter" hitSlop={8} style={styles.clear}>
-                <Icon name="x" size={16} color={colors.accent} />
-                <Text style={[font.small, { color: colors.accent, fontWeight: '700' }]}>Clear</Text>
-              </Pressable>
-            </View>
-          )}
+          <GameFilters username={username} value={filter} onChange={setFilter} />
           {q.isLoading && <Loading />}
           {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
           {q.data && items.length === 0 && <Empty title="No games match these filters" />}
@@ -131,7 +186,7 @@ function GameRow({ g }: { g: GameSummary }) {
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={styles.opponent}>
-          <View style={[styles.side, { backgroundColor: g.color === 'white' ? '#FFFFFF' : colors.ink }]} accessibilityLabel={`You had ${g.color}`} />
+          <View style={[styles.side, { backgroundColor: g.color === 'white' ? '#FFFFFF' : colors.piece }]} accessibilityLabel={`You had ${g.color}`} />
           <Text style={[font.body, { flexShrink: 1, fontWeight: '600' }]} numberOfLines={1}>
             {g.opp_name}
             {g.opp_rating ? <Text style={font.small}> ({g.opp_rating})</Text> : null}
@@ -160,13 +215,13 @@ function GameRow({ g }: { g: GameSummary }) {
 }
 
 const styles = StyleSheet.create({
+  search: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), paddingLeft: space(3.5), padding: space(1), borderRadius: 14, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.card },
+  input: { flex: 1, minWidth: 0, minHeight: 44, fontFamily: sans, fontSize: 16, color: colors.ink },
   content: { padding: space(6), paddingTop: space(4), gap: space(2), width: '100%', maxWidth: 1240, alignSelf: 'center' },
   contentNarrow: { paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(8) },
-  filter: { flexDirection: 'row', alignItems: 'center', gap: space(3), alignSelf: 'flex-start', maxWidth: '100%', paddingLeft: space(3.5), borderRadius: 14, backgroundColor: colors.limeSoft },
-  clear: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: space(3) },
   opponent: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
   // The color you had, as a small board square.
-  side: { width: 11, height: 11, borderRadius: 3, borderWidth: 1, borderColor: colors.ink },
+  side: { width: 11, height: 11, borderRadius: 3, borderWidth: 1, borderColor: colors.faint },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -178,5 +233,5 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   result: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  resultText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  resultText: { color: '#fff', fontWeight: '700', fontFamily: sans, fontSize: 13 },
 });

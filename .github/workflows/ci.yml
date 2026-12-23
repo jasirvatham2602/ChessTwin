@@ -28,4 +28,5 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: node scripts/check-clock.mjs
+      - run: node scripts/check-marks.mjs
       - run: EXPO_PUBLIC_API_URL= npx expo export --platform web --output-dir dist

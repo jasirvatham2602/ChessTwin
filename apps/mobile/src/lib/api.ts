@@ -44,6 +44,9 @@ export interface Player {
   last_synced_at: string | null;
   games_stored: number;
   games_without_evals: number;
+  /** The speeds chosen for imports (null: all), and how many games are stored at each. */
+  speeds?: string[] | null;
+  games_by_speed?: Record<string, number>;
   analysis_status: 'idle' | 'running' | 'done' | 'error';
   analysis_done: number;
   analysis_total: number;
@@ -135,6 +138,9 @@ export interface GameDetail extends GameSummary {
 export interface GamesPage {
   total: number;
   items: GameSummary[];
+  /** What a plain-words search was read as, and the words it didn't use. */
+  understood: string[];
+  ignored: string[];
 }
 
 export type InsightKind = 'strength' | 'weakness' | 'neutral' | 'insufficient';
@@ -229,12 +235,223 @@ export interface SavedMessage {
   reply: Omit<ChatReply, 'answer' | 'conversation_id'> | null;
 }
 
+export interface ChatBoard {
+  fen: string;
+  color: Color;
+  caption: string;
+  arrows: string[];
+  squares: string[];
+  line: { san: string; uci: string; fen: string }[];
+  ask: boolean;
+  game_id: number | null;
+  ply: number | null;
+}
+
+export interface MoveCheck {
+  verdict: 'best' | 'good' | 'fine' | 'mistake' | 'blunder';
+  san: string;
+  loss: number;
+  best_uci: string;
+  best_san: string;
+  line: string;
+  best_line: string;
+  why: string | null;
+}
+
+export interface EngineMove {
+  uci: string;
+  san: string;
+  /** From White's side: "+1.3", "M3", "-M3". */
+  eval: string;
+  white_win: number;
+  loss: number;
+  line: string;
+}
+
+export interface Exploration {
+  eval: string;
+  white_win: number;
+  game_over: string | null;
+  lines: EngineMove[];
+  played: EngineMove | null;
+}
+
+export interface CustomTwin {
+  attack: number;
+  trades: number;
+  pawns: number;
+  caution: number;
+  rating: number;
+}
+
+export interface SparOptions {
+  custom?: CustomTwin;
+  version?: number;
+  focus?: string;
+  level?: 'easy' | 'normal' | 'hard';
+}
+
+export interface SparReport {
+  decisions: number;
+  loss_per_move: number;
+  good: number;
+  mistakes: number;
+  costly: { ply: number; fen: string; san: string; uci: string; best_uci: string; best_san: string; loss: number; title: string; text: string }[];
+  aim: { key: string; label: string; moves: number; of: number; usual: number | null; loss: number | null }[];
+  past: {
+    same: number;
+    different: number;
+    better: number;
+    worse: number;
+    examples: { ply: number; fen: string; you: string; you_uci: string; past: string; past_uci: string; past_pct: number; gain: number }[];
+  } | null;
+}
+
+export interface TwinVersion {
+  id: number;
+  kind: 'snapshot' | 'period';
+  name: string;
+  start: string;
+  end: string;
+  games: number;
+  positions: number;
+  rating: number;
+  made: string;
+  same_as_now_pct: number | null;
+}
+
+export interface Versions {
+  versions: TwinVersion[];
+  max: number;
+  min_games: number;
+  games: number;
+  first: string | null;
+  last: string | null;
+  months: { month: string; games: number; rating: number | null }[];
+}
+
+export type SessionDrill = Drill & { kind: 'tactics' | 'positional' | 'opening' | 'endgame' };
+
+interface WeekPart {
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  loss_per_move: number | null;
+  drills: number;
+  solved: number;
+}
+
+export interface Week {
+  now: WeekPart;
+  before: WeekPart;
+  practice_days: number;
+  top_mistake: { key: string; title: string; count: number } | null;
+  text: string;
+}
+
+export interface Endgame {
+  key: string;
+  group: string;
+  title: string;
+  goal: 'win' | 'draw';
+  fen: string;
+  color: Color;
+  teach: string;
+  game_id: number | null;
+  ply: number | null;
+  tries: number;
+  solved: boolean;
+}
+
+export interface EndgameAnswer {
+  san: string;
+  fen: string;
+  reply: { uci: string; san: string } | null;
+  status: 'playing' | 'solved' | 'slipped';
+  text: string;
+  best: { uci: string; san: string; line: string } | null;
+  /** What kind of mistake a slip was, when it has a name. */
+  kind: string | null;
+  /** Judged by a tablebase (true) or the engine (false); null when the rules ended the game. */
+  exact: boolean | null;
+}
+
+export interface Goal {
+  id: number;
+  text: string;
+  since: string;
+}
+
+export interface MistakeConcept {
+  key: string;
+  group: 'Tactical' | 'Positional' | 'Strategic' | 'Endgame';
+  title: string;
+  what: string;
+  advice: string;
+  count: number;
+  games: number;
+  avg_loss: number;
+  rate: number;
+  opponents: number;
+  older: number;
+  newer: number;
+  verdict: 'more' | 'less' | 'unclear';
+  practiced: number;
+  solved: number;
+  examples: { game_id: number; ply: number; san: string; text: string; loss: number; opponent: string; date: string }[];
+}
+
+export interface MistakeLibrary {
+  games: number;
+  moves: number;
+  mistakes: number;
+  concepts: MistakeConcept[];
+  winning: { reached: number; slipped: number; rate: number; opponents: number; verdict: 'more' | 'less' | 'unclear' } | null;
+}
+
+export interface PredictPosition {
+  game_id: number;
+  ply: number;
+  fen: string;
+  color: Color;
+  last: string | null;
+}
+
+export interface PredictRecord {
+  answered: number;
+  recalled: number;
+  twin_asked: number;
+  twin_right: number;
+  judged: number;
+  better: number;
+  worse: number;
+}
+
+export interface PredictReveal {
+  game: { opponent: string; date: string; opening: string | null; result: string };
+  original: { uci: string; san: string; loss: number };
+  today: { uci: string; san: string; loss: number | null };
+  best: { uci: string; san: string };
+  guess: { original: string; twin: string | null };
+  twin: { uci: string; san: string; pct: number } | null;
+  recalled: boolean;
+  twin_right: boolean | null;
+  concept: { key: string; title: string } | null;
+  explanation: string[];
+  record: PredictRecord;
+}
+
 export interface ChatReply {
   answer: string;
   mode: 'llm' | 'offline';
   citations: { game_id: number; ply: number; label: string }[];
   insights_used: string[];
   unverified_numbers: string[];
+  /** Missing on answers saved before the coach could show boards. */
+  boards?: ChatBoard[];
+  /** A practice session the coach suggests. */
+  practice?: { concept: string; title: string; positions: number } | null;
   conversation_id: number | null;
 }
 
@@ -379,14 +596,6 @@ export interface PrepStats {
 }
 
 /** How games stood after move 12, from your side (better/worse = half a pawn or more). */
-export interface ExitEval {
-  median_cp: number;
-  better: number;
-  equal: number;
-  worse: number;
-  games: number;
-}
-
 export interface PrepColor {
   my_color: Color;
   their_games: number;
@@ -433,6 +642,7 @@ export interface TwinListItem {
   name: string;
   platform: string;
   rating: number;
+  ratings?: Record<string, number>;
   games: number;
   twin_top1_pct: number | null;
   trained_at: string;
@@ -444,6 +654,10 @@ export interface TwinInfo {
   games: number;
   positions: number;
   rating: number;
+  /** The speed this twin stands for, and the same results for each speed with enough games (older twins lack them). */
+  speed?: string;
+  speed_games?: number;
+  speeds?: Record<string, { rating: number; speed_games: number; speed_positions: number; holdout_games: number; holdout_positions: number }>;
   holdout_games: number;
   holdout_positions: number;
   generic_top1_pct: number;
@@ -458,20 +672,13 @@ export interface TwinInfo {
     changes: { trait: string; label: string; then: number; now: number }[];
   } | null;
   generic_avg_prob_pct: number;
+  /** Held-out results by kind of position; percentages only where there are enough moves (older twins lack this). */
+  by_kind?: { key: string; label: string; moves: number; twin_pct?: number; typical_pct?: number }[];
   twin_avg_prob_pct: number;
   train_loss: number[];
   signature: TwinSignature[];
   /** How often the player gives material away vs. what the raw network predicted (older twins lack this). */
   safety?: { f1: number; f3: number; played_pct: number; network_pct: number };
-  /** Stockfish check of the twin's moves, learned on held-out games (null without Stockfish; older twins lack it). */
-  engine_check?: {
-    factors: { ok: number; mistake: number; blunder: number; unchecked: number };
-    positions: number;
-    player_blunder_pct: number;
-    player_any_blunder_pct: number;
-    before_blunder_pct: number;
-    after_blunder_pct: number;
-  } | null;
 }
 
 export interface TwinState {
@@ -687,7 +894,7 @@ export const api = {
   deleteAccount: (username: string, password?: string) =>
     request<void>('/me', { method: 'DELETE', body: JSON.stringify({ username, password }) }),
   players: () => request<Player[]>('/players'),
-  startImport: (username: string, body: { max_games?: number; perf_types?: string[] }, force = false) =>
+  startImport: (username: string, body: { max_games?: number; perf_types?: string[]; older?: boolean }, force = false) =>
     request<Player>(`${u(username)}/import${qs({ force: force || undefined })}`, {
       method: 'POST',
       body: JSON.stringify(body),
@@ -705,7 +912,7 @@ export const api = {
   tree: (username: string, f: Filters & { fen?: string } = {}) => request<Tree>(`${u(username)}/tree${qs({ ...f })}`),
   games: (
     username: string,
-    f: Filters & { opening?: string; eco?: string; result?: string; limit?: number; offset?: number } = {},
+    f: Filters & { opening?: string; eco?: string; result?: string; q?: string; mistake?: string; structure?: string; castling?: string; ended?: string; material?: string; opp_min?: number; opp_max?: number; since?: string; until?: string; limit?: number; offset?: number } = {},
   ) => request<GamesPage>(`${u(username)}/games${qs({ ...f })}`),
   timeline: (username: string, f: Filters = {}) => request<TimelinePoint[]>(`${u(username)}/timeline${qs({ ...f })}`),
   game: (username: string, id: number) => request<GameDetail>(`${u(username)}/games/${id}`),
@@ -723,14 +930,51 @@ export const api = {
     request<Drill[]>(`${u(username)}/drills${qs({ ...f })}`),
   twin: (username: string) => request<TwinState>(`${u(username)}/twin`),
   trainTwin: (username: string) => request<{ status: TwinState['status'] }>(`${u(username)}/twin/train`, { method: 'POST' }),
+  /** Keep only games at these speeds; the others are removed and later syncs skip them. */
+  setSpeeds: (username: string, speeds: string[]) =>
+    request<Player>(`${u(username)}/speeds`, { method: 'PUT', body: JSON.stringify({ speeds }) }),
+  setTwinSpeed: (username: string, speed: string) =>
+    request<{ model: TwinInfo }>(`${u(username)}/twin/speed`, { method: 'PUT', body: JSON.stringify({ speed }) }),
   twins: () => request<TwinListItem[]>(`/players/-/twins`),
-  twinPredict: (username: string, fen: string) =>
-    request<TwinPrediction>(`${u(username)}/twin/predict`, { method: 'POST', body: JSON.stringify({ fen }) }),
+  twinPredict: (username: string, fen: string, speed?: string) =>
+    request<TwinPrediction>(`${u(username)}/twin/predict`, { method: 'POST', body: JSON.stringify({ fen, speed }) }),
+  practiceReview: (username:string, moves:string[], offset:number, black:boolean) =>
+    request<{fen:string;ply:number;played:string;predicted:string;alternative:string|null;risk:number;visits:number;flagged:number;decisions:number}>(`${u(username)}/practice-review`,{method:'POST',body:JSON.stringify({moves,offset,black})}),
+  spar: (username: string, variant: string, fen: string, options: SparOptions = {}) =>
+    request<{ game_over: boolean; move?: TwinMoveOption; target?: number; aim?: string[]; aim_keys?: string[]; history?: { games: number; start: string; end: string; rating: number } }>(
+      `${u(username)}/spar/${variant}`,
+      { method: 'POST', body: JSON.stringify({ fen, ...options }) },
+    ),
+  sparReport: (username: string, a: { moves: string[]; offset: number; black: boolean; version?: number; aim?: string[] }) =>
+    request<SparReport>(`${u(username)}/spar-report`, { method: 'POST', body: JSON.stringify(a) }),
+  versions: (username: string) => request<Versions>(`${u(username)}/twin/versions`),
+  makeVersion: (username: string, a: { kind: 'snapshot' | 'period'; name?: string; start?: string; end?: string }) =>
+    request<TwinVersion>(`${u(username)}/twin/versions`, { method: 'POST', body: JSON.stringify(a) }),
+  deleteVersion: (username: string, id: number) => request<void>(`${u(username)}/twin/versions/${id}`, { method: 'DELETE' }),
+  practiceSession: (username: string, limit: number) => request<SessionDrill[]>(`${u(username)}/session${qs({ limit })}`),
+  week: (username: string) => request<Week>(`${u(username)}/week${qs({ tz: -new Date().getTimezoneOffset() })}`),
+  endgames: (username: string) => request<{ items: Endgame[]; solved: number }>(`${u(username)}/endgames`),
+  endgameMove: (username: string, key: string, moves: string[]) =>
+    request<EndgameAnswer>(`${u(username)}/endgames/move`, { method: 'POST', body: JSON.stringify({ key, moves }) }),
+  goals: (username: string) => request<Goal[]>(`${u(username)}/goals`),
+  addGoal: (username: string, text: string) => request<Goal>(`${u(username)}/goals`, { method: 'POST', body: JSON.stringify({ text }) }),
+  deleteGoal: (username: string, id: number) => request<void>(`${u(username)}/goals/${id}`, { method: 'DELETE' }),
   twinMove: (username: string, fen: string, temperature = 1) =>
     request<TwinMove>(`${u(username)}/twin/move`, { method: 'POST', body: JSON.stringify({ fen, temperature }) }),
   forecast: (username: string, opponent: string) =>
     request<Forecast>(`${u(username)}/twin/forecast${qs({ opponent: opponent.trim().toLowerCase() })}`),
+  chessprint: (username: string, versus: PrintVersus = 'half') => request<ChessPrintReport>(`${u(username)}/chessprint${qs({ versus })}`),
+  today: (username: string) => request<Today>(`${u(username)}/today${qs({ tz: -new Date().getTimezoneOffset() })}`),
   style: (username: string) => request<StyleReport>(`${u(username)}/style`),
+  mistakes: (username: string) => request<MistakeLibrary>(`${u(username)}/mistakes`),
+  checkMove: (username: string, fen: string, move: string) =>
+    request<MoveCheck>(`${u(username)}/check-move`, { method: 'POST', body: JSON.stringify({ fen, move }) }),
+  explore: (username: string, fen: string, played: string | null) =>
+    request<Exploration>(`${u(username)}/explore`, { method: 'POST', body: JSON.stringify({ fen, played }) }),
+  predict: (username: string, limit: number) =>
+    request<{ twin: boolean; positions: PredictPosition[]; record: PredictRecord }>(`${u(username)}/predict${qs({ limit })}`),
+  predictAnswer: (username: string, a: { game_id: number; ply: number; today: string; original: string; twin: string | null }) =>
+    request<PredictReveal>(`${u(username)}/predict`, { method: 'POST', body: JSON.stringify(a) }),
   chatStatus: () => request<ChatStatus>('/chat/status'),
   /** Ask the coach and save the exchange (in a new conversation if there is no id yet). */
   chat: (username: string, question: string, conversation_id: number | null) =>
@@ -742,3 +986,78 @@ export const api = {
   conversation: (username: string, id: number) => request<Conversation & { messages: SavedMessage[] }>(`${u(username)}/conversations/${id}`),
   deleteConversation: (username: string, id: number) => request<void>(`${u(username)}/conversations/${id}`, { method: 'DELETE' }),
 };
+
+export type PrintRegion = 'queen' | 'knight' | 'bishop' | 'pawn' | 'king' | 'rook';
+/** A fixed period, the best rating stretch, or a date ("2026-01-01") to compare before and after. */
+export type PrintVersus = 'half' | '1m' | '3m' | '6m' | '12m' | 'peak' | `20${string}`;
+export type EvidenceLevel = 'confirmed' | 'supported' | 'emerging' | 'inconclusive';
+
+export interface PrintVisual {
+  seed: number;
+  density: number;
+  curvature: number;
+  branching: number;
+  regularity: number;
+  openings: number;
+  same_move_pct: number;
+}
+
+export interface PrintRegionReport {
+  piece: string;
+  title: string;
+  headline: string;
+  text: string;
+  preference: number | null; // 0.5 = typical for the rating
+  effect: number | null;
+  range: [number, number] | null;
+  evidence: EvidenceLevel;
+  ability: { score: number | null; points: number | null; evidence: EvidenceLevel; moves: number; games: number; context: string };
+  example: null | { id: number; ply: number; san: string; uci: string; fen: string; color: Color; opponent: string; opening: string | null; date: string; caption: string };
+  details: { name: string; played_pct: number | null; expected_pct: number | null; opponents_pct: number | null; opponents_expected_pct: number | null; decisions: number }[];
+}
+
+interface PrintSpan {
+  games: number;
+  start: string;
+  end: string;
+}
+
+export type PrintEvolution =
+  | { ready: false; versus: PrintVersus; reason: string }
+  | {
+      ready: true;
+      versus: PrintVersus;
+      then: PrintSpan;
+      now: PrintSpan;
+      changes: { region: PrintRegion; title: string; up: boolean; size: number; text: string }[];
+      then_visual: PrintVisual;
+      now_visual: PrintVisual;
+      then_preference: Record<PrintRegion, number | null>;
+      now_preference: Record<PrintRegion, number | null>;
+    };
+
+export interface ReadyPrint extends PrintSpan {
+  state: 'ready';
+  version: number;
+  speeds: Record<string, number>;
+  archetype: { name: string; piece: string; about: string; secondary: string | null; evidence: EvidenceLevel };
+  regions: Record<PrintRegion, PrintRegionReport>;
+  visual: PrintVisual;
+  evolution: PrintEvolution;
+  signature_opening: { name: string; color: Color; games: number } | null;
+  surprise: string | null;
+}
+
+export type ChessPrintReport =
+  | ReadyPrint
+  | { state: 'building'; done: number; total: number }
+  | { state: 'few'; games: number; needed: number }
+  | { state: 'error'; error: string }
+  | { state: 'unavailable' };
+
+export interface Today {
+  streak: number;
+  done_today: boolean;
+  week: boolean[]; // the last seven days, today last
+  insights: { kind: 'change' | 'weakness' | 'strength'; title: string; text: string; to: string; params: Record<string, string> }[];
+}

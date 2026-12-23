@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import type { Insight, Profile } from '@/lib/api';
 import { hovered } from '@/lib/format';
 import { baseLabel, type Signal } from '@/lib/insights';
-import { colors, font, radius, space } from '@/lib/theme';
+import { colors, font, radius, space, sans } from '@/lib/theme';
 
 import { Icon, Tag, fmtDelta } from './ui';
 
@@ -32,7 +32,7 @@ export function SignalRow({ s, compact }: { s: Signal; compact?: boolean }) {
       </View>
       <View style={styles.signalNumbers}>
         <View style={[styles.versus, { backgroundColor: soft }]}>
-          <Text style={{ color: tint, fontWeight: '800', fontSize: 15, fontVariant: ['tabular-nums'] }}>{s.yours}</Text>
+          <Text style={{ color: tint, fontWeight: '800', fontFamily: sans, fontSize: 15, fontVariant: ['tabular-nums'] }}>{s.yours}</Text>
           <Text style={[font.tiny, { color: tint }]}>vs {s.theirs}</Text>
         </View>
         <Text style={[font.tiny, { textAlign: 'center' }]}>{s.compare}</Text>

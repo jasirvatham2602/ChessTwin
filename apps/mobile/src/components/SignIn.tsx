@@ -9,7 +9,8 @@ import { Field, RecoveryCode } from '@/components/account-ui';
 import { Logo, Wordmark } from '@/components/Logo';
 import { Button, Card, ErrorBox, Icon, Segmented } from '@/components/ui';
 import { api, type Session } from '@/lib/api';
-import { colors, font, radius, space } from '@/lib/theme';
+import { GOOGLE_IN_APP, googleInApp, NEEDS_BUILD } from '@/lib/google-app';
+import { colors, font, radius, space, sans } from '@/lib/theme';
 
 type Mode = 'in' | 'up' | 'recover';
 
@@ -64,8 +65,13 @@ export function SignIn({ session, onHold, onDone }: { session: Session; onHold: 
   const finish = useMutation({ mutationFn: onDone });
   useEffect(clearGoogleProblem, []);
   const google = useMutation({
-    mutationFn: () => api.googleStart({ invite: mode === 'up' ? invite || undefined : undefined }),
-    onSuccess: (r) => window.location.assign(r.url),
+    mutationFn: async () => {
+      if (GOOGLE_IN_APP) {
+        if ((await googleInApp()) === 'done') await onDone();
+        return;
+      }
+      window.location.assign((await api.googleStart({ invite: mode === 'up' ? invite || undefined : undefined })).url);
+    },
   });
 
   const pick = (m: Mode) => {
@@ -79,7 +85,7 @@ export function SignIn({ session, onHold, onDone }: { session: Session; onHold: 
     !!username.trim() && !!password && (mode !== 'up' || !session.invite_required || !!invite.trim()) && (mode !== 'recover' || !!code.trim());
   const submit = () => ready && !go.isPending && go.mutate();
   const error = go.error?.message ?? google.error?.message ?? problem;
-  const showGoogle = session.google && Platform.OS === 'web' && mode !== 'recover';
+  const showGoogle = session.google && !NEEDS_BUILD && mode !== 'recover';
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -154,6 +160,7 @@ export function SignIn({ session, onHold, onDone }: { session: Session; onHold: 
                     />
                   </>
                 )}
+                {session.google && NEEDS_BUILD && mode !== 'recover' && <Text style={font.tiny}>Google sign-in works on the website and in the installed app, not in Expo Go. If your account uses Google, add a password on the website, under Account, and sign in with it here.</Text>}
                 <Button
                   title={mode === 'recover' ? 'Back to sign in' : 'Forgot your password?'}
                   kind="link"
@@ -186,7 +193,7 @@ export function GoogleButton({ title, onPress, disabled }: { title: string; onPr
         <Path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
         <Path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
       </Svg>
-      <Text style={{ fontSize: 15, fontWeight: '600', color: '#1F1F1F' }}>{title}</Text>
+      <Text style={{ fontFamily: sans, fontSize: 15, fontWeight: '600', color: '#1F1F1F' }}>{title}</Text>
     </Pressable>
   );
 }

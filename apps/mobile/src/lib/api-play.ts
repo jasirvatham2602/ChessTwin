@@ -9,7 +9,7 @@ export type MoveLabel = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
 export interface NewTwinGame {
   color: Color;
   opponent: Opponent;
-  mode: 'like' | 'best';
+  mode: 'like' | 'best' | 'anti' | 'past' | 'future' | 'custom';
   time_control: string | null;
   start_fen: string | null;
   moves: string[];
@@ -59,7 +59,7 @@ export interface TwinGameSummary {
   id: number;
   color: Color;
   opponent: Opponent;
-  mode: 'like' | 'best';
+  mode: 'like' | 'best' | 'anti' | 'past' | 'future' | 'custom';
   time_control: string | null;
   speed: string | null;
   start_fen: string | null;
@@ -107,6 +107,8 @@ export interface TwinMoveRequest {
   fen: string;
   seed?: string;
   temperature: number;
+  mode?: 'like' | 'best' | 'anti' | 'past' | 'future' | 'custom';
+  custom?: import('./api').CustomTwin;
   ply: number;
   clock_ms?: number;
   initial_s?: number;

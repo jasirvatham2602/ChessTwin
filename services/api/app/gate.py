@@ -1,6 +1,6 @@
 """ASGI middleware for accounts: works out who is asking, and closes everything that isn't public.
 
-Public: signing in, /health, /session and the web app's own files (they hold no data). Everything else needs a
+Public: signing in, /health, /session, shared twins under /public and the web app's own files (they hold no data). Everything else needs a
 signed-in account. Requests that change something must come from this site's own pages.
 """
 
@@ -30,16 +30,16 @@ def read_cookie(headers: dict[str, str], name: str = COOKIE) -> str | None:
 
 
 def is_public(path: str, method: str) -> bool:
-    if path in OPEN or path.startswith("/auth/"):
+    if path in OPEN or path.startswith(("/auth/", "/public/")):
         return True
     first = path.lstrip("/").split("/", 1)[0]
     return method in ("GET", "HEAD") and first not in API_PREFIXES
 
 
 def body_limit(path: str) -> int:
-    if path.startswith(("/auth/", "/me")):
+    if path.startswith(("/auth/", "/me", "/public/")):
         return 16_000
-    return 4_000_000 if path.endswith("/pgn") else 256_000
+    return 4_000_000 if path.endswith(("/pgn", "/restore")) else 256_000
 
 
 def limited(receive, limit: int):
@@ -95,7 +95,7 @@ class AccountGate:
         token, extended = read_cookie(headers), False
         # Signing in, /session and the API need to know who this is; the web app's files don't.
         needs_user = not is_public(path, method)
-        if token and (needs_user or path == "/session" or path.startswith("/auth/")):
+        if token and (needs_user or path == "/session" or path.startswith(("/auth/", "/public/"))):
             found = await anyio.to_thread.run_sync(self._lookup, token)
             if found:
                 scope["user_id"], extended = found

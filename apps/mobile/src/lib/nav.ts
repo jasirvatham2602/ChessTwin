@@ -2,17 +2,29 @@ import { router, type Href } from 'expo-router';
 
 /** Where "Back" leads when a page was opened directly, and which pages are not at the top of a phone tab. */
 const PARENT: Record<string, Href> = {
-  '/profile': '/more',
-  '/openings': '/more',
-  '/tree': '/more',
-  '/prep': '/more',
-  '/twin': '/more',
-  '/coach': '/more',
+  '/profile': '/twin',
+  '/openings': '/games',
+  '/tree': '/games',
+  '/prep': '/games',
   '/repertoire': '/study',
   '/drill': '/study',
+  '/practice': '/study',
+  '/endgames': '/study',
+  '/predict': '/study',
+  '/mistakes': '/study',
   '/game': '/games',
   '/replay': '/play',
   '/live': '/play',
+  '/arena': '/play',
+  '/debrief': '/games',
+  '/opening': '/openings',
+  '/folders': '/games',
+  '/compare': '/twin',
+  '/students': '/more',
+  '/challenge': '/play',
+  '/friends': '/play',
+  '/guess': '/play',
+  '/report': '/twin',
 };
 
 export function isNested(path: string): boolean {

@@ -9,7 +9,7 @@ from typing import Literal
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from ..models import Game, Move
+from ..models import Game, Move, Player
 from .chessmath import START_KEY
 
 MIN_GAMES = 10  # below this we say "not enough games" instead of a verdict
@@ -134,6 +134,10 @@ def summary(session: Session, player_id: int, f: Filters) -> dict:
     by_speed = {s: ResultStats.from_games([g for g in games if g.speed == s]) for s in speeds}
     with_evals = [g for g in games if g.avg_win_pct_loss is not None]
     latest = max(games, key=lambda g: g.played_at, default=None)
+    from .twin import headline_speed, ratings_by_speed
+
+    ratings = ratings_by_speed(session, session.get(Player, player_id))
+    speed = headline_speed(ratings)
     return {
         "overall": ResultStats.from_games(games),
         "by_color": by_color,
@@ -142,7 +146,9 @@ def summary(session: Session, player_id: int, f: Filters) -> dict:
         "avg_win_pct_loss": _r(sum(g.avg_win_pct_loss for g in with_evals) / len(with_evals), 2)
         if with_evals
         else None,
-        "current_rating": latest.player_rating if latest else None,
+        "current_rating": ratings[speed]["rating"] if speed else None,
+        "ratings": ratings,
+        "rating_speed": speed,
         "first_game": min((g.played_at for g in games), default=None),
         "last_game": latest.played_at if latest else None,
     }

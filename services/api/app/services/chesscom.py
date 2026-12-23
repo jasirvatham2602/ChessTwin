@@ -69,6 +69,8 @@ def convert_game(g: dict[str, Any]) -> dict[str, Any] | None:
         status=status,
         created_ms=(g.get("end_time") or 0) * 1000,
     )
+    if raw.get("variant") != "standard":
+        return None  # started from a custom position: not a normal game, and there are no players to fill in
     # The JSON is authoritative for names and ratings (the PGN uses the same, but be safe).
     for side, data in (("white", w), ("black", b)):
         if data.get("username"):

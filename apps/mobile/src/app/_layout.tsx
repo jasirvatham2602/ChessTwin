@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 
+import '@/lib/install';
 import { AccountGate } from '@/lib/account';
 import { colors } from '@/lib/theme';
 
@@ -17,7 +18,7 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={client}>
       <AccountGate>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: colors.bg },
@@ -29,6 +30,8 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="account" options={{ title: 'Account' }} />
           <Stack.Screen name="privacy" options={{ title: 'Privacy' }} />
+          <Stack.Screen name="t/[code]" options={{ headerShown: false }} />
+          <Stack.Screen name="g/[code]" options={{ headerShown: false }} />
         </Stack>
       </AccountGate>
     </QueryClientProvider>

@@ -8,10 +8,10 @@ from .auth import SignIn
 from .config import settings
 from . import db
 from .gate import AccountGate
-from .routers import account, chat, demo, players, twin_games
+from .routers import account, chat, demo, extras, players, social, twin_games
 from .models import User
 from .services import google
-from .services import backup
+from .services import backup, jobs, watch
 from .web import WebApp
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -23,11 +23,15 @@ async def lifespan(_app: FastAPI):
     if saver:
         saver.restore()
     db.run_migrations()  # apply any pending schema migrations
+    unfinished = [] if settings.accounts or settings.offline_imports else jobs.interrupted()
     db.mark_interrupted_jobs()
     if saver:
         saver.start()
     backup.current = saver
+    jobs.resume(unfinished)
+    watch.start(db.session_for)
     yield
+    watch.stop()
     backup.current = None
     if saver:
         saver.stop()
@@ -55,6 +59,10 @@ elif SIGN_IN:
     app.add_middleware(SignIn, **SIGN_IN_OPTIONS)
 app.include_router(players.router)
 app.include_router(twin_games.router)
+app.include_router(extras.router)
+app.include_router(social.router)
+app.include_router(social.mine)
+app.include_router(social.open_)
 app.include_router(demo.router)
 app.include_router(chat.router)
 app.include_router(account.router)

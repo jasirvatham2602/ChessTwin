@@ -73,8 +73,10 @@ def run_migrations(url: str | None = None) -> None:
         if "players" in tables and "alembic_version" not in tables:
             cols = {c["name"] for c in insp.get_columns("moves")} if "moves" in tables else set()
             pcols = {c["name"] for c in insp.get_columns("players")}
-            if "twin_games" in tables:
+            if "game_traits" in tables:
                 command.stamp(cfg, "head")  # created by create_all at the latest schema: adopt it
+            elif "twin_games" in tables:
+                command.stamp(cfg, "c4d8e1f7a205")
             elif "conversations" in tables:
                 command.stamp(cfg, "b7e4d2a9c610")
             elif "twin_models" in tables:

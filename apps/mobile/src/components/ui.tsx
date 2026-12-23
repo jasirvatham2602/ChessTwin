@@ -1,14 +1,16 @@
 import Feather from '@expo/vector-icons/Feather';
-import { usePathname } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import type { ComponentProps, ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
-import type { Confidence, ResultStats } from '@/lib/api';
+import type { Confidence, EvidenceLevel, ResultStats } from '@/lib/api';
 import { explainResult, hovered } from '@/lib/format';
 import { goBack, isNested } from '@/lib/nav';
-import { colors, font, PHONE, radius, shadow, space, WIDE } from '@/lib/theme';
+import { colors, font, PHONE, radius, shadow, space, WIDE, sans } from '@/lib/theme';
 
 import { TopBar } from './TopBar';
+
+import { Hold } from './Hold';
 
 export type IconName = ComponentProps<typeof Feather>['name'];
 
@@ -51,6 +53,7 @@ export function Screen({
   back,
   range = false,
   topBar = true,
+  sections = true,
 }: {
   children: ReactNode;
   scroll?: boolean;
@@ -61,6 +64,8 @@ export function Screen({
   back?: boolean;
   range?: boolean;
   topBar?: boolean;
+  /** The links to the other pages of the section. */
+  sections?: boolean;
 }) {
   const { width } = useWindowDimensions();
   const narrow = width < WIDE;
@@ -70,6 +75,7 @@ export function Screen({
   const inner = (
     <View style={[styles.inner, { maxWidth: wide ? 1240 : 820 }]}>
       {topBar && <TopBar range={range} />}
+      {sections && <SectionLinks path={path} narrow={narrow} />}
       {(title || backRow) && (
         <View style={{ gap: space(1), marginTop: space(1) }}>
           {backRow && (
@@ -90,6 +96,33 @@ export function Screen({
     </ScrollView>
   ) : (
     <View style={[styles.screen, styles.content, narrow && styles.contentNarrow]}>{inner}</View>
+  );
+}
+
+const SECTIONS: { to: string; label: string; also?: string }[][] = [
+  [{ to: '/more', label: 'Settings & shortcuts' }],
+  [{ to: '/twin', label: 'My Twin' }, { to: '/profile', label: 'Strengths' }, { to: '/compare', label: 'Who you play like' }, { to: '/report', label: 'Twin Report' }],
+  [{ to: '/play', label: 'Play' }, { to: '/challenge', label: 'Challenge a friend' }, { to: '/friends', label: 'Friends' }, { to: '/guess', label: 'Guess the human' }, { to: '/arena', label: 'Arena' }],
+  [{ to: '/games', label: 'Games' }, { to: '/debrief', label: 'Debriefs' }, { to: '/openings', label: 'Openings', also: '/tree' }, { to: '/prep', label: 'Opponents' }, { to: '/folders', label: 'Tournaments' }],
+];
+
+/** Links between the pages of a section, at the top of each of them. */
+export function SectionLinks({ path, narrow }: { path: string; narrow: boolean }) {
+  const links = path === '/' ? (narrow ? SECTIONS[0] : undefined) : SECTIONS.slice(1).find((s) => s.some((l) => l.to === path || l.also === path));
+  if (!links) return null;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {links.map((l) => (
+        <Pressable
+          accessibilityRole="link"
+          key={l.to}
+          onPress={() => router.navigate(l.to as import('expo-router').Href)}
+          style={{ paddingHorizontal: 12, paddingVertical: 11, borderRadius: 18, backgroundColor: path === l.to || path === l.also ? colors.lime : colors.card }}
+        >
+          <Text style={[font.small, { color: colors.accent, fontWeight: '600' }]}>{l.label}</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -147,7 +180,7 @@ export function Button({
   icon?: IconName;
   full?: boolean;
 }) {
-  const fg = kind === 'dark' ? '#fff' : kind === 'link' ? colors.accent : kind === 'primary' ? colors.limeInk : colors.ink;
+  const fg = kind === 'dark' || kind === 'primary' ? colors.onAccent : kind === 'link' ? colors.accent : colors.ink;
   return (
     <Pressable
       accessibilityRole="button"
@@ -251,7 +284,7 @@ export function EffectPill({
   return (
     <View style={{ alignItems: 'center', gap: 2, minWidth: 74 }}>
       <View style={[styles.pill, { backgroundColor: t.bg }]}>
-        <Text style={{ color: t.fg, fontWeight: '700', fontSize: 15, fontVariant: ['tabular-nums'] }}>
+        <Text style={{ color: t.fg, fontWeight: '700', fontFamily: sans, fontSize: 15, fontVariant: ['tabular-nums'] }}>
           {fmtDelta(value)} {unit}
         </Text>
       </View>
@@ -264,9 +297,32 @@ export function EffectPill({
   );
 }
 
+const EVIDENCE: Record<EvidenceLevel, { label: string; tone: Tone }> = {
+  confirmed: { label: 'Confirmed', tone: 'good' },
+  supported: { label: 'Supported', tone: 'lime' },
+  emerging: { label: 'Emerging', tone: 'info' },
+  inconclusive: { label: 'Inconclusive', tone: 'neutral' },
+};
+
+const MEANS: Record<EvidenceLevel, string> = {
+  confirmed: 'It passed the statistical checks in your older games, and it showed up again in your newer ones.',
+  supported: 'It passed the statistical checks: chance alone would rarely produce a difference this large.',
+  emerging: 'A pattern worth watching. There isn’t enough evidence yet to rule out chance.',
+  inconclusive: 'There are too few games, or they point both ways. Don’t read anything into it.',
+};
+
+/** The four evidence labels used everywhere: repeated in newer games, passed the checks, a pattern, or unclear. */
+export function EvidenceTag({ evidence }: { evidence: EvidenceLevel }) {
+  return (
+    <Hold title={EVIDENCE[evidence].label} text={MEANS[evidence]}>
+      <Tag {...EVIDENCE[evidence]} />
+    </Hold>
+  );
+}
+
 const CONF: Record<Confidence, { label: string; tone: Tone }> = {
-  significant: { label: 'Clear signal', tone: 'lime' },
-  inconclusive: { label: 'Could be luck', tone: 'neutral' },
+  significant: { label: 'Supported', tone: 'lime' },
+  inconclusive: { label: 'Inconclusive', tone: 'neutral' },
   insufficient: { label: 'Too few games', tone: 'neutral' },
 };
 
@@ -335,7 +391,7 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
 export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const msg = error instanceof Error ? error.message : String(error);
   return (
-    <Card style={{ borderColor: colors.badSoft, backgroundColor: '#FFFBFA' }}>
+    <Card style={{ borderColor: colors.badSoft, backgroundColor: colors.card }}>
       <View style={{ flexDirection: 'row', gap: space(2), alignItems: 'flex-start' }}>
         <Icon name="alert-circle" color={colors.bad} />
         <Text style={[font.body, { color: colors.bad, flex: 1 }]}>{msg}</Text>
@@ -375,11 +431,11 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space(6), paddingTop: space(4), alignItems: 'center' },
   contentNarrow: { paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(8) },
-  titleNarrow: { fontSize: 32, lineHeight: 38 },
-  titlePhone: { fontSize: 28, lineHeight: 34, letterSpacing: -0.7 },
+  titleNarrow: { fontSize: 36, lineHeight: 42 },
+  titlePhone: { fontSize: 32, lineHeight: 37 },
   inner: { width: '100%', gap: space(4) },
   back: { flexDirection: 'row', alignItems: 'center', gap: space(1), alignSelf: 'flex-start', paddingVertical: space(1) },
-  highlight: { backgroundColor: colors.lime, color: colors.ink, borderRadius: radius.sm, paddingHorizontal: 6 },
+  highlight: { color: colors.good },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
@@ -402,11 +458,11 @@ const styles = StyleSheet.create({
     minHeight: 44,
     maxWidth: '100%',
   },
-  button_primary: { backgroundColor: colors.lime },
+  button_primary: { backgroundColor: colors.accent },
   button_dark: { backgroundColor: colors.accent },
   button_secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.lineStrong },
   button_link: { paddingHorizontal: 0, paddingVertical: space(1), minHeight: 0 },
-  buttonText: { fontSize: 15, lineHeight: 20, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
+  buttonText: { fontFamily: sans, fontSize: 15, lineHeight: 20, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   segmented: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -431,7 +487,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: colors.card,
   },
-  chipActive: { borderColor: '#B9D63F', backgroundColor: colors.limeSoft },
+  chipActive: { borderColor: colors.limeLine, backgroundColor: colors.limeSoft },
   tag: { paddingHorizontal: space(2), paddingVertical: 3, borderRadius: radius.pill, alignSelf: 'flex-start' },
   pill: { paddingHorizontal: space(2.5), paddingVertical: space(1), borderRadius: radius.sm },
   center: { alignItems: 'center', justifyContent: 'center', padding: space(6) },

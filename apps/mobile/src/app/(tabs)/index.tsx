@@ -4,17 +4,20 @@ import { useEffect, useState } from 'react';
 import { Platform as RNPlatform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { Board } from '@/components/Board';
+import { TwinStatus } from '@/components/ChessPrint';
+import { Daily, Insights } from '@/components/Daily';
+import { NewDebrief } from '@/components/DebriefCard';
+import { ReportTeaser } from '@/components/ReportTeaser';
+import { HomeworkCard } from '@/components/HomeworkCard';
 import { LineChart } from '@/components/LineChart';
 import { ListGroup, SignalLine } from '@/components/phone';
 import { PositionProfile, profileRows, SignalRow } from '@/components/Signals';
-import { rangeLabel } from '@/components/TopBar';
 import { Button, Card, Chip, ErrorBox, Icon, Loading, Note, Screen, Segmented, Tag, fmtDelta, usePhone, type IconName } from '@/components/ui';
 import { api, handleFor, platformOf, PLATFORM_LABEL, type OpeningRow, type Platform, type Player, type ResultStats, type TimelinePoint } from '@/lib/api';
 import { explainResult, hovered } from '@/lib/format';
 import { topSignals } from '@/lib/insights';
 import { usePlayer } from '@/lib/player';
-import { colors, font, PHONE, radius, shadow, space, WIDE } from '@/lib/theme';
+import { colors, font, PHONE, radius, shadow, space, WIDE, sans } from '@/lib/theme';
 
 const SPEEDS = ['bullet', 'blitz', 'rapid', 'classical'];
 const MAX_OPTIONS = [
@@ -114,7 +117,7 @@ function Onboarding({ player, missing }: { player: Player | undefined; missing: 
         <View style={styles.welcome}>
           <View style={styles.welcomeBody}>
             <Text style={styles.welcomeTitle} accessibilityRole="header">
-              Your decisions, <Text style={{ color: colors.lime }}>in context.</Text>
+              Your decisions, <Text style={{ color: colors.glow }}>in context.</Text>
             </Text>
             <Text style={[font.body, { color: colors.sidebarText }]}>See how you really play, compared with players at your rating.</Text>
           </View>
@@ -276,19 +279,62 @@ function Progress({ pct }: { pct: number }) {
 
 /* ------------------------------------------------------------------ dashboard */
 
+/** Fetches new games when Home opens, at most once an hour, so the page is about the latest games without a button. */
+const FRESH_MS = 3_600_000;
+const synced = new Map<string, number>();
+function useAutoSync(player: Player) {
+  const qc = useQueryClient();
+  const busy = player.import_status === 'running' || player.analysis_status === 'running';
+  useEffect(() => {
+    if (busy || platformOf(player.handle) === 'pgn' || player.handle === 'testplayer') return;
+    const last = Math.max(player.last_synced_at ? Date.parse(`${player.last_synced_at.replace(/Z$/, '')}Z`) : 0, synced.get(player.handle) ?? 0);
+    if (Date.now() - last < FRESH_MS) return;
+    synced.set(player.handle, Date.now()); // also when it fails: a site that is down isn't asked again at once
+    api
+      .startImport(player.handle, {})
+      .then((p) => qc.setQueryData(['player', p.handle], p))
+      .catch(() => {});
+  }, [busy, player.handle, player.last_synced_at, qc]);
+}
+
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';
+}
+
+function useTrained(player: Player) {
+  const twin = useQuery({ queryKey: ['twin', player.handle], queryFn: () => api.twin(player.handle) });
+  const m = twin.data?.model;
+  if (twin.data?.status.state === 'running') return 'Learning from your latest games…';
+  return m ? `Learned from ${m.games.toLocaleString()} games, last trained ${new Date(m.trained_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.` : '';
+}
+
 function Dashboard({ player }: { player: Player }) {
-  const { days } = usePlayer();
   const { width } = useWindowDimensions();
   const narrow = width < WIDE + 200;
-  const updated = player.last_synced_at ? `Updated ${new Date(player.last_synced_at).toLocaleDateString()}` : '';
+  useAutoSync(player);
+  const trained = useTrained(player);
+  const updated = player.last_synced_at ? new Date(`${player.last_synced_at}Z`).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
   return (
     <Screen
       range
-      title="Your decisions,"
-      highlight="in context."
-      subtitle={`${player.games_stored.toLocaleString()} games from ${PLATFORM_LABEL[platformOf(player.handle)]} · ${rangeLabel(days)}${updated ? ` · ${updated}` : ''}`}
+      title={`${greeting()}, ${player.display_name}.`}
+      subtitle={`${player.games_stored.toLocaleString()} games from ${PLATFORM_LABEL[platformOf(player.handle)]}${updated ? `, updated ${updated}` : ''}.`}
     >
       <StatusBanner player={player} />
+      <View style={[styles.row, narrow && styles.stack]}>
+        <View style={[{ gap: space(4) }, !narrow && { flex: 1, minWidth: 0 }]}>
+          <NewDebrief username={player.handle} />
+          <ReportTeaser username={player.handle} />
+          <HomeworkCard username={player.handle} />
+          <Daily key={player.handle} username={player.handle} />
+          {!narrow && <Insights username={player.handle} stacked={false} />}
+        </View>
+        <View style={narrow ? undefined : { width: 330 }}>
+          <TwinStatus username={player.handle} trained={trained} stacked={narrow} />
+        </View>
+      </View>
+      {narrow && <Insights username={player.handle} stacked />}
       <ResultsCard username={player.handle} />
       <View style={[styles.row, narrow && styles.stack]}>
         <SignalsCard username={player.handle} />
@@ -300,8 +346,8 @@ function Dashboard({ player }: { player: Player }) {
       </View>
       <Note>
         <Text style={{ fontWeight: '700', color: colors.ink }}>What this means: </Text>
-        every result is compared with what your rating and your opponent's predict, separately for each color and time control.
-        "Clear signal" means the difference is too large to be luck; "could be luck" means more games are needed.
+        every result is compared with what your rating and your opponent&apos;s predict, separately for each color and time control.
+        &quot;Supported&quot; means the difference is too large to be luck; &quot;inconclusive&quot; means more games are needed.
       </Note>
     </Screen>
   );
@@ -309,27 +355,27 @@ function Dashboard({ player }: { player: Player }) {
 
 /* ------------------------------------------------------------------ phone home */
 
-/** Phones get one result, what to do next and what stands out; the rest is a tap away. */
+/** Phones get today's practice, who you are, what stands out and one result; the rest is a tap away. */
 function PhoneHome({ player }: { player: Player }) {
-  const updated = player.last_synced_at ? `updated ${new Date(player.last_synced_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : null;
-  const hour = new Date().getHours();
-  const greeting = hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';
+  useAutoSync(player);
+  const trained = useTrained(player);
   const [chart, setChart] = useState(false);
   return (
-    <Screen
-      range
-      title={`${greeting}.`}
-      subtitle={[`${player.games_stored.toLocaleString()} games from ${PLATFORM_LABEL[platformOf(player.handle)]}`, updated].filter(Boolean).join(' · ')}
-    >
+    <Screen range title={`${greeting()}, ${player.display_name}.`}>
       <StatusBanner player={player} />
+      <NewDebrief username={player.handle} />
+          <ReportTeaser username={player.handle} />
+      <HomeworkCard username={player.handle} />
+      <Daily key={player.handle} username={player.handle} />
+      <TwinStatus username={player.handle} trained={trained} stacked />
+      <Insights username={player.handle} stacked />
       <KeyResult username={player.handle} chart={chart} onChart={() => setChart(!chart)} />
       {chart && <ResultsCard username={player.handle} />}
-      <PhoneNext username={player.handle} />
       <PhoneSignals username={player.handle} />
       <OpeningsCard username={player.handle} />
       <Text style={[font.tiny, { paddingHorizontal: space(1) }]}>
-        Every result is compared with what your rating and your opponent's predict, separately for each color and time control. "Clear signal"
-        means the difference is too large to be luck; "could be luck" means more games are needed.
+        Every result is compared with what your rating and your opponent&apos;s predict, separately for each color and time control. &quot;Supported&quot;
+        means the difference is too large to be luck; &quot;inconclusive&quot; means more games are needed.
       </Text>
     </Screen>
   );
@@ -376,8 +422,8 @@ function KeyResult({ username, chart, onChart }: { username: string; chart: bool
         aria-expanded={chart}
         style={({ pressed }) => [styles.resultMore, pressed && { opacity: 0.7 }]}
       >
-        <Text style={{ flex: 1, color: colors.lime, fontSize: 15, fontWeight: '700' }}>{chart ? 'Hide the details' : 'Chart, time controls and method'}</Text>
-        <Icon name={chart ? 'chevron-up' : 'chevron-down'} color={colors.lime} />
+        <Text style={{ flex: 1, color: colors.glow, fontFamily: sans, fontSize: 15, fontWeight: '700' }}>{chart ? 'Hide the details' : 'Chart, time controls and method'}</Text>
+        <Icon name={chart ? 'chevron-up' : 'chevron-down'} color={colors.glow} />
       </Pressable>
     </View>
   );
@@ -413,13 +459,13 @@ function Trend({ points }: { points: TimelinePoint[] | undefined }) {
         {draw && width > 0 && (
           <Svg width={width} height={H}>
             <Path d={path('rolling_expected_pct')} stroke={colors.sidebarMuted} strokeWidth={1.5} strokeDasharray="4 4" fill="none" />
-            <Path d={path('rolling_score_pct')} stroke={colors.lime} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" fill="none" />
-            {all[last].rolling_score_pct != null && <Circle cx={x(last)} cy={y(all[last].rolling_score_pct)} r={4.5} fill={colors.lime} />}
+            <Path d={path('rolling_score_pct')} stroke={colors.glow} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" fill="none" />
+            {all[last].rolling_score_pct != null && <Circle cx={x(last)} cy={y(all[last].rolling_score_pct)} r={4.5} fill={colors.glow} />}
           </Svg>
         )}
-        {points && !draw && <Text style={{ color: colors.sidebarMuted, fontSize: 13.5 }}>Not enough games to draw a trend yet.</Text>}
+        {points && !draw && <Text style={{ color: colors.sidebarMuted, fontFamily: sans, fontSize: 13.5 }}>Not enough games to draw a trend yet.</Text>}
       </View>
-      <Text style={{ color: colors.sidebarMuted, fontSize: 12.5, lineHeight: 18, minHeight: 18 }}>
+      <Text style={{ color: colors.sidebarMuted, fontFamily: sans, fontSize: 12.5, lineHeight: 18, minHeight: 18 }}>
         {!draw
           ? ' '
           : now != null
@@ -427,58 +473,6 @@ function Trend({ points }: { points: TimelinePoint[] | undefined }) {
             : 'Dashed: expected from the ratings.'}
       </Text>
     </View>
-  );
-}
-
-function PhoneNext({ username }: { username: string }) {
-  const study = useQuery({ queryKey: ['study', username], queryFn: () => api.study(username) });
-  const sample = useQuery({ queryKey: ['drills', username, 'preview'], queryFn: () => api.drills(username, { limit: 1 }) });
-  const dp = study.data?.drill_progress;
-  const d = sample.data?.[0];
-  return (
-    <View style={{ gap: space(3) }}>
-      <Text style={[font.h2, { paddingHorizontal: space(1) }]} accessibilityRole="header">
-        What to do next
-      </Text>
-      <View style={{ flexDirection: 'row', gap: space(3) }}>
-        <ActionTile icon="play" title="Play your twin" body="A timed game against a network that plays like you" fill={colors.lime} ink={colors.limeInk} onPress={() => router.navigate('/play')} />
-        <ActionTile icon="message-circle" title="Ask the coach" body="Answers from your own games, with links" fill={colors.accentSoft} ink={colors.accent} onPress={() => router.navigate('/coach')} />
-      </View>
-      <Pressable
-        onPress={() => router.navigate(d ? '/drill' : '/study')}
-        accessibilityRole="link"
-        accessibilityLabel={`Practice your mistakes${dp?.due ? `, ${dp.due} due today` : ''}`}
-        style={({ pressed }) => [styles.practice, pressed && { opacity: 0.8 }]}
-      >
-        <View style={{ flex: 1, minWidth: 0, gap: space(1) }}>
-          {!!dp?.due && <Tag label={`${dp.due} due today`} tone="lime" />}
-          <Text style={[font.body, { fontWeight: '700' }]}>Practice your mistakes</Text>
-          <Text style={font.small}>
-            {d
-              ? `${d.color === 'white' ? 'White' : 'Black'} to move, from your game against ${d.opponent}. Find something better than ${d.played_san}.`
-              : 'Positions from your own games, with the better move to find.'}
-          </Text>
-          {!!dp?.practiced && (
-            <Text style={font.tiny}>
-              {dp.practiced} practiced · {dp.mastered} mastered
-            </Text>
-          )}
-        </View>
-        <View style={styles.thumb}>{d && <Board fen={d.fen} size={112} orientation={d.color} />}</View>
-      </Pressable>
-    </View>
-  );
-}
-
-function ActionTile({ icon, title, body, fill, ink, onPress }: { icon: IconName; title: string; body: string; fill: string; ink: string; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} accessibilityRole="link" style={({ pressed }) => [styles.action, { backgroundColor: fill }, pressed && { opacity: 0.8 }]}>
-      <Icon name={icon} size={22} color={ink} />
-      <View style={{ gap: 2 }}>
-        <Text style={[font.body, { fontWeight: '800', color: colors.limeInk }]}>{title}</Text>
-        <Text style={[font.small, { color: colors.limeInk, lineHeight: 18 }]}>{body}</Text>
-      </View>
-    </Pressable>
   );
 }
 
@@ -626,7 +620,7 @@ function ResultsCard({ username }: { username: string }) {
             <Text style={font.small}>
               For every game, the Elo formula turns your rating and your opponent's into an expected score (a 100-point favourite is expected to
               score about 64%). We add those up and compare them with your actual results. The 95% range shows how much the difference could move
-              by chance; when it doesn't include zero, it's a clear signal.
+              by chance; when it doesn't include zero, the finding is supported.
             </Text>
           )}
         </View>
@@ -722,10 +716,10 @@ function OpeningList({ title, rows }: { title: string; rows: OpeningRow[] }) {
               </Text>
               <Text style={font.tiny}>
                 {r.stats.score_pct}% vs {r.stats.expected_pct}% expected · {r.stats.games} games
-                {phone && r.stats.confidence !== 'significant' ? ' · could be luck' : ''}
+                {phone && r.stats.confidence !== 'significant' ? ' · inconclusive' : ''}
               </Text>
             </View>
-            {!phone && r.stats.confidence !== 'significant' && <Tag label="could be luck" />}
+            {!phone && r.stats.confidence !== 'significant' && <Tag label="Inconclusive" />}
             <Text style={{ width: phone ? 52 : 64, textAlign: 'right', fontWeight: '800', color: d > 0 ? colors.good : colors.bad, fontVariant: ['tabular-nums'] }}>
               {fmtDelta(d)}
             </Text>
@@ -775,7 +769,7 @@ const styles = StyleSheet.create({
   stack: { flexDirection: 'column', alignItems: 'stretch' },
   welcome: { borderRadius: 22, backgroundColor: colors.sidebar, overflow: 'hidden' },
   welcomeBody: { padding: space(6), paddingVertical: space(7), gap: space(2.5) },
-  welcomeTitle: { color: '#fff', fontSize: 32, lineHeight: 37, fontWeight: '800', letterSpacing: -0.9 },
+  welcomeTitle: { color: '#fff', fontFamily: sans, fontSize: 32, lineHeight: 37, fontWeight: '800', letterSpacing: -0.9 },
   inputPhone: { flex: 0, minHeight: 50 },
   optionsRow: { flexDirection: 'row', alignItems: 'center', gap: space(3), minHeight: 44, marginTop: space(2) },
   pick: { flexDirection: 'row', alignItems: 'center', gap: space(2), maxWidth: '100%', minHeight: 44, paddingHorizontal: space(3.5), borderRadius: radius.pill, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.card },
@@ -783,14 +777,11 @@ const styles = StyleSheet.create({
   featuresPhone: { gap: space(4), paddingHorizontal: space(1), paddingTop: space(2) },
   featurePhone: { padding: 0, borderWidth: 0, backgroundColor: 'transparent', borderRadius: 0 },
   result: { borderRadius: 22, backgroundColor: colors.sidebar, padding: space(5), paddingBottom: 0, gap: space(3), ...shadow },
-  resultLabel: { color: colors.sidebarMuted, fontSize: 13.5, lineHeight: 18, fontWeight: '600' },
-  resultNumber: { color: '#fff', fontSize: 52, lineHeight: 58, fontWeight: '800', letterSpacing: -1.5, fontVariant: ['tabular-nums'] },
-  resultUnit: { fontSize: 20, fontWeight: '700', letterSpacing: 0, color: colors.sidebarMuted },
-  resultVerdict: { color: '#fff', fontSize: 18, lineHeight: 24, fontWeight: '700' },
+  resultLabel: { color: colors.sidebarMuted, fontFamily: sans, fontSize: 13.5, lineHeight: 18, fontWeight: '600' },
+  resultNumber: { color: '#fff', fontFamily: sans, fontSize: 52, lineHeight: 58, fontWeight: '800', letterSpacing: -1.5, fontVariant: ['tabular-nums'] },
+  resultUnit: { fontFamily: sans, fontSize: 20, fontWeight: '700', letterSpacing: 0, color: colors.sidebarMuted },
+  resultVerdict: { color: '#fff', fontFamily: sans, fontSize: 18, lineHeight: 24, fontWeight: '700' },
   resultMore: { flexDirection: 'row', alignItems: 'center', minHeight: 52, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.1)' },
-  action: { flex: 1, minWidth: 0, borderRadius: radius.lg, padding: space(4), gap: space(5), justifyContent: 'space-between' },
-  practice: { flexDirection: 'row', gap: space(4), alignItems: 'center', backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: space(4) },
-  thumb: { width: 112, height: 112, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: colors.neutralSoft },
   row: { flexDirection: 'row', gap: space(4), alignItems: 'flex-start' },
   inputRow: { flexDirection: 'row', gap: space(2), marginTop: space(4), alignItems: 'center' },
   input: {
@@ -821,7 +812,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.limeSoft,
     borderWidth: 1,
-    borderColor: '#E3F0B4',
+    borderColor: colors.limeLine,
   },
   verdict: { gap: space(2), borderColor: colors.line, minWidth: 280 },
   colorChip: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), paddingHorizontal: space(3), paddingVertical: space(1.5), borderRadius: radius.sm, backgroundColor: colors.warnSoft },

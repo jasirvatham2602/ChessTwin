@@ -10,3 +10,7 @@ node_modules/
 .expo/
 dist/
 build/
+
+# Local development caches
+services/api/.venv-cache/
+services/api/.venv-backup-*/

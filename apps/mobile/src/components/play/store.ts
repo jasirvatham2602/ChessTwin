@@ -185,7 +185,8 @@ export const loadDots = () => loadItem(DOTS) !== '0';
 export const saveDots = (on: boolean) => saveItem(DOTS, on ? null : '0');
 
 const SETUP = `${PREFIX}:setup`;
-export type Prefs = Partial<Pick<GameSetup, 'mode' | 'tc'>> & { color?: 'white' | 'black' | 'random' };
+export type Prefs = Partial<Pick<GameSetup, 'mode' | 'tc'>> & {
+  custom?: import('@/lib/api').CustomTwin; color?: 'white' | 'black' | 'random' };
 export function loadPrefs(): Prefs {
   try {
     return (JSON.parse(loadItem(SETUP) ?? '{}') as Prefs) ?? {};

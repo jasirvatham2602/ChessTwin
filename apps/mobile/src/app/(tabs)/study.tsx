@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Board } from '@/components/Board';
+import { WeekCard } from '@/components/Week';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { TrainNav } from '@/components/SectionNav';
 import { Button, Card, Empty, ErrorBox, Loading, Screen } from '@/components/ui';
@@ -33,8 +34,20 @@ export default function Study() {
   return (
     <Screen title="Your study" highlight="plan." subtitle="What to keep, what to review and what to practice, built only from findings that passed the checks.">
       <TrainNav current="study" />
+      {plan.drills_available > 0 && (
+        <Card>
+          <Text style={font.title}>How much time do you have?</Text>
+          <Text style={[font.body, { marginTop: space(1), marginBottom: space(3) }]}>A mix of tactics, positional play, openings and endgames from your own games, with what’s due for review first.</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+            {[5, 10, 20].map((m) => (
+              <Button key={m} title={`${m} minutes`} icon="clock" kind={m === 10 ? undefined : 'secondary'} onPress={() => router.push({ pathname: '/practice', params: { minutes: String(m) } })} />
+            ))}
+          </View>
+        </Card>
+      )}
+      <WeekCard username={username} />
       <Card>
-        <Text style={font.h2}>Today's practice</Text>
+        <Text style={font.h2}>One kind at a time</Text>
         <Text style={[font.small, { marginTop: space(1) }]}>
           Positions from your own games where you went wrong, with the better move to find. Missed ones come back sooner; solved ones
           come back after 1, 3, 7, 21 and 60 days. Everything below comes from findings that passed the statistical checks, so treat

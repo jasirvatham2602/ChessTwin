@@ -43,8 +43,10 @@ CATALOG: list[dict[str, Any]] = [
     {"name": "Queen's Gambit Exchange", "side": "white", "after": "d4", "moves": "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. cxd5 exd5", "structure": "semi_open", "tension": "calm", "matches": ["Exchange Variation"], "why": "a clear plan (the minority attack) in a stable structure"},
     {"name": "Catalan", "side": "white", "after": "d4", "moves": "1. d4 Nf6 2. c4 e6 3. g3 d5 4. Bg2", "structure": "semi_open", "tension": "calm", "matches": ["Catalan"], "why": "long-term pressure on the long diagonal"},
     {"name": "Sämisch against the King's Indian", "side": "white", "after": "d4", "moves": "1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. e4 d6 5. f3", "structure": "closed", "tension": "sharp", "matches": ["Sämisch", "Samisch"], "why": "a closed center with attacks on opposite wings"},
+    {"name": "Jobava London", "side": "white", "after": "d4", "moves": "1. d4 d5 2. Nc3 Nf6 3. Bf4", "structure": "opposite_castling", "tension": "sharp", "matches": ["Jobava", "Rapport"], "why": "a London with early threats and castling on opposite sides"},
     # Black against 1.e4
     {"name": "Najdorf Sicilian", "side": "black", "against": "e4", "moves": "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6", "structure": "open", "tension": "sharp", "matches": ["Najdorf"], "why": "fights for the win with dynamic, unbalanced play"},
+    {"name": "Dragon Sicilian", "side": "black", "against": "e4", "moves": "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 g6", "structure": "opposite_castling", "tension": "sharp", "matches": ["Dragon"], "why": "a race between attacks on opposite wings"},
     {"name": "Caro-Kann Defense", "side": "black", "against": "e4", "moves": "1. e4 c6 2. d4 d5", "structure": "semi_open", "tension": "calm", "matches": ["Caro-Kann"], "why": "solid structure with few early risks"},
     {"name": "French Defense", "side": "black", "against": "e4", "moves": "1. e4 e6 2. d4 d5", "structure": "closed", "tension": "balanced", "matches": ["French"], "why": "a closed center with clear pawn-break plans (...c5, ...f6)"},
     {"name": "Petrov Defense", "side": "black", "against": "e4", "moves": "1. e4 e5 2. Nf3 Nf6", "structure": "open", "tension": "calm", "matches": ["Petrov", "Russian Game"], "why": "symmetrical, solid open positions"},
@@ -55,6 +57,7 @@ CATALOG: list[dict[str, Any]] = [
     {"name": "Slav Defense", "side": "black", "against": "d4", "moves": "1. d4 d5 2. c4 c6", "structure": "semi_open", "tension": "calm", "matches": ["Slav"], "why": "keeps the light-squared bishop active in a solid setup"},
     {"name": "King's Indian Defense", "side": "black", "against": "d4", "moves": "1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. e4 d6", "structure": "closed", "tension": "sharp", "matches": ["King's Indian"], "why": "closed center, then a kingside attack"},
     {"name": "Nimzo-Indian Defense", "side": "black", "against": "d4", "moves": "1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", "structure": "semi_open", "tension": "balanced", "matches": ["Nimzo"], "why": "flexible play against White's pawn structure"},
+    {"name": "Bogo-Indian Defense", "side": "black", "against": "d4", "moves": "1. d4 Nf6 2. c4 e6 3. Nf3 Bb4+", "structure": "semi_open", "tension": "calm", "matches": ["Bogo"], "why": "easy development with few forcing lines to learn"},
     {"name": "Grünfeld Defense", "side": "black", "against": "d4", "moves": "1. d4 Nf6 2. c4 g6 3. Nc3 d5", "structure": "open", "tension": "sharp", "matches": ["Grünfeld", "Gruenfeld"], "why": "attacks White's big center with pieces"},
     {"name": "Dutch Defense", "side": "black", "against": "d4", "moves": "1. d4 f5", "structure": "closed", "tension": "sharp", "matches": ["Dutch"], "why": "unbalanced play with kingside chances"},
 ]

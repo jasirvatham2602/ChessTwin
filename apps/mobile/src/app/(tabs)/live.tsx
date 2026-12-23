@@ -6,6 +6,7 @@ import { AppState, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Board } from '@/components/Board';
+import { useMarks } from '@/components/BoardMarks';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { ClockFace, IconAction, MoveList, Overlay, PlayerBar, PromotionPicker } from '@/components/play/live-ui';
 import { loadLive, enqueue, loadDots, loadQueue, newId, PAGE_ID, retryQueued, saveDots, saveLive, scope, useFlush, useLive, useQueue, useSaved } from '@/components/play/store';
@@ -33,6 +34,7 @@ import {
   type LiveGame,
   type Outcome,
 } from '@/lib/clock';
+import { buzz, buzzMove } from '@/lib/haptics';
 import { usePlayer } from '@/lib/player';
 import { colors, font, radius, space, WIDE } from '@/lib/theme';
 
@@ -139,6 +141,9 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
 
   const commit = useCallback(
     (next: LiveGame, keep = true) => {
+      const was = now.current;
+      if (next.outcome && !was.outcome) buzz(next.outcome.winner === next.color ? 'good' : 'bad');
+      else if (next.moves.length > was.moves.length) buzzMove(next.moves[next.moves.length - 1].san);
       now.current = next;
       setG(next);
       if (!next.outcome) return saveLive(s, next);
@@ -177,6 +182,18 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
     const t = setTimeout(checkFlag, Math.max(0, at - Date.now()) + 1);
     return () => clearTimeout(t);
   }, [g, moved, checkFlag]);
+  // One warning a game, at ten seconds.
+  const warned = useRef(false);
+  useEffect(() => {
+    if (warned.current || moved || g.outcome || !g.clock || g.clock.running !== g.color) return;
+    const at = flagAt(g.clock);
+    if (at == null || at - Date.now() < 1000) return;
+    const t = setTimeout(() => {
+      warned.current = true;
+      buzz('warn');
+    }, Math.max(0, at - 10_000 - Date.now()));
+    return () => clearTimeout(t);
+  }, [g, moved]);
   useEffect(() => {
     if (moved) return;
     const wake = () => {
@@ -224,7 +241,9 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
         {
           fen: chess.fen(),
           seed: cur.id, // asking again (after a reload) gets the same move
-          temperature: cur.mode === 'like' ? 1 : 0.3,
+          mode: cur.mode,
+          custom: cur.custom,
+          temperature: cur.mode === 'like' || cur.mode === 'custom' ? 1 : 0.3,
           ply: plyOf(cur.startFen ?? START_FEN) + ply,
           ...(clock ? { clock_ms: clock[twin], initial_s: clock.initialMs / 1000, increment_s: clock.incMs / 1000 } : {}),
           ...(rated ? { generic: true as const, rating: Math.max(400, Math.min(3200, cur.opponent.rating ?? 1500)) } : {}),
@@ -290,6 +309,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
       }
     }
     const piece = chess.get(sq as Square);
+    if (selected && sq !== selected && piece?.color !== chess.turn()) buzz('soft'); // it can't go there
     setSelected(piece && piece.color === chess.turn() ? sq : null);
   };
   const press = useRef(onSquare);
@@ -343,11 +363,13 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
         : `${g.opponent.name} to move.`;
 
   /* ---- layout: everything fits, the board takes what is left */
-  const wide = winW >= WIDE;
+  // A phone on its side: the board gets the full height and everything else stands next to it.
+  const flat = !!box && box.w > box.h && box.h < 560;
+  const wide = winW >= WIDE && !flat;
   const pad = space(2);
   const fixed = 48 * 2 + 24 + 48 + space(1) * 4 + pad * 2 + bottom;
   const roomW = box ? Math.min(box.w, 1100) - pad * 2 - (wide ? 300 : 0) : 0;
-  const size = box ? Math.max(160, Math.floor(Math.min(roomW, box.h - fixed, 720) / 8) * 8) : 0;
+  const size = box ? Math.max(160, Math.floor(Math.min(...(flat ? [box.w - pad * 2 - 260, box.h - pad * 2 - bottom] : [roomW, box.h - fixed]), 720) / 8) * 8) : 0;
   const leave = () => router.navigate('/play');
 
   // Escape closes what is open, on a keyboard.
@@ -367,62 +389,92 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
   );
 
   const started = g.moves.length > 0;
+  const theirBar = (
+    <PlayerBar
+      name={g.opponent.name}
+      detail={g.opponent.rating ? `(${g.opponent.rating})` : undefined}
+      icon={g.opponent.kind === 'twin' ? 'cpu' : 'users'}
+      color={them}
+      captured={mat[them]}
+      lead={lead(them)}
+    >
+      {clockFor(them)}
+    </PlayerBar>
+  );
+  const marks = useMarks(fen); // no pen here: a finger always moves pieces while the clock runs
+  const board = (
+    <Board
+      fen={fen}
+      size={size}
+      orientation={me}
+      lastMove={g.moves[g.moves.length - 1]?.uci ?? null}
+      selected={selected}
+      dots={dots}
+      check={check}
+      marks={marks}
+      onSquarePress={onSquarePress}
+    />
+  );
+  const myBar = (
+    <PlayerBar name={myName} icon="user" color={me} captured={mat[me]} lead={lead(me)}>
+      {clockFor(me)}
+    </PlayerBar>
+  );
+  const tools = (
+    <>
+      <View style={styles.status}>
+        <Text style={[font.small, { flex: 1, color: net ? colors.bad : over ? colors.ink : colors.muted, fontWeight: over || net ? '700' : '500' }]} numberOfLines={1} accessibilityLiveRegion="polite" aria-live="polite">
+          {status}
+          {!net && !over && sans.length > 0 && toMove === me ? ` They played ${sans[sans.length - 1]}.` : ''}
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: space(1) }}>
+        <IconAction icon="arrow-left" label="Leave" hint={over ? 'Back to Play' : 'Leave the board; the clock keeps running'} onPress={leave} />
+        {!wide && !flat && <IconAction icon="list" label="Moves" hint="Show the moves played" active={showMoves} onPress={() => setShowMoves(true)} />}
+        <IconAction
+          icon={dotsOn ? 'disc' : 'circle'}
+          label="Dots"
+          hint={`Dots where the selected piece can move: ${dotsOn ? 'on' : 'off'}`}
+          active={dotsOn}
+          onPress={() => {
+            saveDots(!dotsOn);
+            setDotsOn(!dotsOn);
+          }}
+        />
+        {over ? (
+          <IconAction icon="award" label="Result" onPress={() => setShowResult(true)} />
+        ) : net?.stopped ? (
+          <IconAction icon="x-circle" label="Abandon" hint="Abandon this game without saving it" danger onPress={() => setConfirm('abandon')} />
+        ) : (
+          <IconAction icon="flag" label={started ? 'Resign' : 'Cancel'} hint={started ? 'Resign this game' : 'Cancel this game'} danger onPress={() => setConfirm(started ? 'resign' : 'abandon')} />
+        )}
+      </View>
+    </>
+  );
   return (
     <View style={styles.screen} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {box && (
         <View style={[styles.row, { padding: pad }]}>
-          <View style={{ width: size, gap: space(1) }}>
-            <PlayerBar
-              name={g.opponent.name}
-              detail={g.opponent.rating ? `(${g.opponent.rating})` : undefined}
-              icon={g.opponent.kind === 'twin' ? 'cpu' : 'users'}
-              color={them}
-              captured={mat[them]}
-              lead={lead(them)}
-            >
-              {clockFor(them)}
-            </PlayerBar>
-            <Board
-              fen={fen}
-              size={size}
-              orientation={me}
-              lastMove={g.moves[g.moves.length - 1]?.uci ?? null}
-              selected={selected}
-              dots={dots}
-              check={check}
-              onSquarePress={onSquarePress}
-            />
-            <PlayerBar name={myName} icon="user" color={me} captured={mat[me]} lead={lead(me)}>
-              {clockFor(me)}
-            </PlayerBar>
-            <View style={styles.status}>
-              <Text style={[font.small, { flex: 1, color: net ? colors.bad : over ? colors.ink : colors.muted, fontWeight: over || net ? '700' : '500' }]} numberOfLines={1} accessibilityLiveRegion="polite" aria-live="polite">
-                {status}
-                {!net && !over && sans.length > 0 && toMove === me ? ` They played ${sans[sans.length - 1]}.` : ''}
-              </Text>
+          {flat ? (
+            <>
+              {board}
+              <View style={{ width: Math.min(340, box.w - size - pad * 3), height: size, justifyContent: 'space-between', gap: space(1) }}>
+                {theirBar}
+                <ScrollView style={{ flex: 1 }}>
+                  <MoveList sans={sans} startPly={plyOf(g.startFen ?? START_FEN)} />
+                </ScrollView>
+                {tools}
+                {myBar}
+              </View>
+            </>
+          ) : (
+            <View style={{ width: size, gap: space(1) }}>
+              {theirBar}
+              {board}
+              {myBar}
+              {tools}
             </View>
-            <View style={{ flexDirection: 'row', gap: space(1) }}>
-              <IconAction icon="arrow-left" label="Leave" hint={over ? 'Back to Play' : 'Leave the board; the clock keeps running'} onPress={leave} />
-              {!wide && <IconAction icon="list" label="Moves" hint="Show the moves played" active={showMoves} onPress={() => setShowMoves(true)} />}
-              <IconAction
-                icon={dotsOn ? 'disc' : 'circle'}
-                label="Dots"
-                hint={`Dots where the selected piece can move: ${dotsOn ? 'on' : 'off'}`}
-                active={dotsOn}
-                onPress={() => {
-                  saveDots(!dotsOn);
-                  setDotsOn(!dotsOn);
-                }}
-              />
-              {over ? (
-                <IconAction icon="award" label="Result" onPress={() => setShowResult(true)} />
-              ) : net?.stopped ? (
-                <IconAction icon="x-circle" label="Abandon" hint="Abandon this game without saving it" danger onPress={() => setConfirm('abandon')} />
-              ) : (
-                <IconAction icon="flag" label={started ? 'Resign' : 'Cancel'} hint={started ? 'Resign this game' : 'Cancel this game'} danger onPress={() => setConfirm(started ? 'resign' : 'abandon')} />
-              )}
-            </View>
-          </View>
+          )}
           {wide && (
             <View style={[styles.panel, { height: size + 100 }]}>
               <Text style={font.small}>{[g.tc ?? 'No clock', g.source === 'second_chance' ? 'second chance' : null].filter(Boolean).join(' · ')}</Text>
@@ -434,7 +486,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
         </View>
       )}
 
-      {showMoves && !wide && (
+      {showMoves && !wide && !flat && (
         <Overlay bottom onClose={() => setShowMoves(false)} label="Moves played">
           <Text style={font.h2}>Moves</Text>
           <ScrollView style={{ maxHeight: 220 }}>
@@ -517,27 +569,26 @@ function ResultSheet({ s, g, discarded, onClose }: { s: string; g: LiveGame; dis
   const again = () => {
     const color = g.startFen ? g.color : other(g.color); // a given position has a fixed side to play
     // A game started meanwhile in another tab goes on: a rematch must never replace it.
-    saveLive(s, loadLive(s) ?? newGame(newId(), { color, opponent: g.opponent, mode: g.mode, tc: g.tc, startFen: g.startFen, source: g.source, sourceGameId: g.sourceGameId }, Date.now()));
+    saveLive(s, loadLive(s) ?? newGame(newId(), { color, opponent: g.opponent, mode: g.mode, custom: g.custom, tc: g.tc, startFen: g.startFen, source: g.source, sourceGameId: g.sourceGameId }, Date.now()));
   };
   return (
     <Overlay bottom onClose={onClose} label="Result">
       <Text style={[font.title, { textAlign: 'center', color: discarded ? colors.ink : r === 'win' ? colors.good : r === 'loss' ? colors.bad : colors.ink }]} accessibilityRole="header">
-        {discarded ? 'Game not counted' : r === 'win' ? 'You won' : r === 'loss' ? 'You lost' : 'Draw'}
+        {discarded ? 'Game not counted' : outcomeText(g.outcome!, g.color).replace(/\.$/, '')}
       </Text>
-      <Text style={[font.body, { textAlign: 'center' }]}>{discarded ? 'It was not saved.' : outcomeText(g.outcome!, g.color)}</Text>
       {!discarded && (
         <Text style={[font.small, { textAlign: 'center', color: waiting?.refused ? colors.bad : colors.muted }]} aria-live="polite">
           {saved
-            ? 'Saved to your games.'
+            ? '✓ Game saved'
             : waiting?.refused
-              ? `The server did not accept this game: ${waiting.refused} It is kept on this device.`
+              ? 'Couldn’t save to the server. Your game is still on this device.'
               : 'Saving… If you are offline it is kept here and saved later.'}
         </Text>
       )}
       {waiting?.refused && <Button title="Try saving again" kind="secondary" icon="refresh-cw" full onPress={() => retryQueued(s, g.id)} />}
       {!discarded && (
         <Button
-          title="Analyze"
+          title="Review match"
           icon="bar-chart-2"
           full
           disabled={!saved}

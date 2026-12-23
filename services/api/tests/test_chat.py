@@ -93,3 +93,9 @@ def test_chat_limit(client, monkeypatch):
     msg = {"messages": [{"role": "user", "content": "hi"}]}
     assert client.post("/players/testplayer/chat", json=msg).status_code == 200
     assert client.post("/players/testplayer/chat", json=msg).status_code == 429
+
+
+def test_favorite_opening_is_answered_with_openings(session, loaded):
+    from app.services.chat import offline_chat
+    r = offline_chat(session, loaded, [{"role": "user", "content": "what's my favorite opening"}])
+    assert r.answer.startswith("As white you play the ") and "As black you play the " in r.answer and not r.unverified_numbers

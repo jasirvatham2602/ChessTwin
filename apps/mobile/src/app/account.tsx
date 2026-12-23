@@ -5,6 +5,7 @@ import { Platform, Text, View } from 'react-native';
 
 import { clearGoogleProblem, googleProblem } from '@/components/SignIn';
 import { Field, RecoveryCode } from '@/components/account-ui';
+import { BringIn } from '@/components/MoveData';
 import { Button, Card, ErrorBox, Note, Screen } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
@@ -98,6 +99,8 @@ export default function Account() {
           </View>
         </Card>
       )}
+
+      <BringIn />
 
       <Card title={user.has_password ? 'Change password' : 'Add a password'} subtitle="Signs you out on your other devices.">
         <View style={{ gap: space(4) }}>
