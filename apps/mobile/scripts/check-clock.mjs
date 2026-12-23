@@ -107,6 +107,8 @@ check('the network is charged to nobody', () => {
   assert.equal(c.twinSchedule(0, 0, 0, null).charge, 600);
   assert.equal(c.twinSchedule(20, 0, 0, null).charge, c.THINK_FLOOR_MS);
   assert.deepEqual(c.twinSchedule(250, 1000, 1050, 200), { charge: 250, flags: true, showAt: 1200 });
+  // While waiting for the server only a little is seen to go.
+  assert.deepEqual([60_000, 600_000, 2000].map(c.waitShown), [2400, 24_000, 1000]);
   // The player's time starts when the twin's move is shown.
   let [g, b] = start({ color: 'white' });
   g = c.play(g, b, 'e2e4', 0, 1000);

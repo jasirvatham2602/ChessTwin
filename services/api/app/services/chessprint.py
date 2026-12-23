@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..models import Game, GameTraits, Move, Player
+from . import calm
 from . import print_features as pf
 from .features import position_features
 
@@ -156,6 +157,7 @@ def measure_game(moves: list, mine: int, theirs: int) -> dict:
 
 def measure_games(session: Session, games: list, progress=None) -> None:
     for n, g in enumerate(games, 1):
+        calm.wait()
         moves = session.execute(
             select(Move.ply, Move.by_player, Move.uci, Move.fen_before, Move.phase).where(Move.game_id == g.id).order_by(Move.ply)
         ).all()

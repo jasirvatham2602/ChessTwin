@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, defer
 
 from ..config import settings
 from ..models import GuestGame, Player, QuickCode, Share, TwinModel
-from . import chessprint, twin
+from . import calm, chessprint, twin
 from .twin_games import can_win_on_time
 from .study import _now
 
@@ -288,7 +288,8 @@ def _reply(share: Share, g: GuestGame, moves: list[str]) -> str:
             board.push_uci(u)
         model = TwinModel(player_id=-share.id, trained_at=share.created_at, weights=share.weights, metrics=share.data["metrics"], rating=share.data["rating"], base_model=share.data["base_model"])
         seed = int.from_bytes(hashlib.sha256(f"{g.token_hash}|{board.fen()}".encode()).digest()[:8])
-        return twin.choose(model, board.fen(), model.rating, 1.0, seed)["move"]["uci"]
+        with calm.playing():
+            return twin.choose(model, board.fen(), model.rating, 1.0, seed)["move"]["uci"]
     finally:
         _seats.release()
 

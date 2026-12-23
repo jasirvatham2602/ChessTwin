@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import DrillAttempt, Game, Move, Player
+from . import calm
 from .blunder import VALUE, material, qsearch
 from .insights import _bh
 
@@ -261,7 +262,9 @@ def _read(rows: list) -> tuple[list[dict], dict[int, dict[bool, int]], dict[int,
     games: dict[int, list] = defaultdict(list)
     for m in rows:
         games[m.game_id].append(m)
-    for gid, ms in games.items():
+    for n, (gid, ms) in enumerate(games.items()):
+        if n % 10 == 9:
+            calm.wait(0.5)
         for i, m in enumerate(ms):
             if m.win_pct_loss is None:
                 continue

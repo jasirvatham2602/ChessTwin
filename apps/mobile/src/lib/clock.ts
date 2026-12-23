@@ -109,6 +109,9 @@ export function twinSchedule(thinkMs: number | undefined, requestStart: number, 
   return { charge, flags, showAt: Math.max(arrivedAt, requestStart + think) };
 }
 
+/** How much of its time the twin is seen to use before its answer has arrived. */
+export const waitShown = (leftMs: number) => Math.min(leftMs / 2, Math.max(1500, leftMs * 0.04));
+
 /* ------------------------------------------------------------------ results */
 
 export type Termination = 'checkmate' | 'resign' | 'timeout' | 'stalemate' | 'repetition' | 'insufficient' | 'fifty_move' | 'agreement';

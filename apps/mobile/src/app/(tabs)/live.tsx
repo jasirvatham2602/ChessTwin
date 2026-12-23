@@ -31,6 +31,7 @@ import {
   START_FEN,
   turnOf,
   twinSchedule,
+  waitShown,
   type LiveGame,
   type Outcome,
 } from '@/lib/clock';
@@ -123,6 +124,11 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
   const [discarded, setDiscarded] = useState(false);
   const [dotsOn, setDotsOn] = useState(loadDots);
   const [net, setNet] = useState<Net>(null);
+  const [slow, setSlow] = useState(false); // the twin's move is taking the server a while
+  // The first move needs the twin loaded; the server can do that while the player looks at the board.
+  useEffect(() => {
+    if (first.moves.length === 0 && first.opponent.kind === 'twin') playApi.ready(first.opponent.handle ?? username, first.mode).catch(() => {});
+  }, [first, username]);
   const [attempt, setAttempt] = useState(0);
   const failed = useRef({ ply: -1, times: 0 }); // which of the twin's moves the network failed on, how often
   const [twinFrom, setTwinFrom] = useState<number | null>(null); // when the request that worked started
@@ -222,6 +228,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
     const retried = failed.current.ply === ply;
     const startedAt = !retried && cur.clock?.since != null ? cur.clock.since : Date.now();
     const limit = setTimeout(() => abort.abort(), 20_000);
+    const late = setTimeout(() => setSlow(true), 4000);
     const fail = (e: unknown) => {
       if (off) return;
       const times = retried ? failed.current.times + 1 : 1;
@@ -250,7 +257,9 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
         },
         abort.signal,
       );
+      clearTimeout(late);
       if (off) return;
+      setSlow(false);
       const free = clock?.since == null; // no clock, or before the first move: thinking costs nothing
       const sch = twinSchedule(free ? Math.min(r.think_ms ?? 600, 1500) : r.think_ms, startedAt, Date.now(), free ? null : clock[twin]);
       setNet(null);
@@ -281,6 +290,8 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
       abort.abort();
       clearTimeout(timer);
       clearTimeout(limit);
+      clearTimeout(late);
+      setSlow(false);
     };
     // One run per position and attempt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -337,7 +348,10 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
     if (c.running !== them || side !== them || c.since == null) return remaining(c, side, Date.now());
     // The opponent's clock stands still while the connection is down, and never reaches zero by waiting for it.
     if (net || failed.current.ply === ply && twinFrom == null) return c[them];
-    return Math.max(100, c[them] - Math.max(0, Date.now() - (twinFrom ?? c.since)));
+    // Until the answer is here, nobody knows how long the twin "thought", and waiting for the server isn't its time: the
+    // clock runs a little and then stands still. The answer then charges only the thinking.
+    const waited = Math.max(0, Date.now() - (twinFrom ?? c.since));
+    return Math.max(100, c[them] - (twinFrom == null ? Math.min(waited, waitShown(c[them])) : waited));
   };
   const clockFor = (side: Color) =>
     g.clock ? (
@@ -360,7 +374,9 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
           : check
             ? 'You are in check.'
             : 'Your move.'
-        : `${g.opponent.name} to move.`;
+        : slow
+          ? `The server is slow right now. ${g.opponent.name}’s clock is paused.`
+          : `${g.opponent.name} to move.`;
 
   /* ---- layout: everything fits, the board takes what is left */
   // A phone on its side: the board gets the full height and everything else stands next to it.
