@@ -8,7 +8,7 @@ from .auth import SignIn
 from .config import settings
 from . import db
 from .gate import AccountGate
-from .routers import account, chat, demo, extras, players, twin_games
+from .routers import account, chat, demo, extras, players, social, twin_games
 from .models import User
 from .services import google
 from .services import backup, jobs, watch
@@ -60,6 +60,9 @@ elif SIGN_IN:
 app.include_router(players.router)
 app.include_router(twin_games.router)
 app.include_router(extras.router)
+app.include_router(social.router)
+app.include_router(social.mine)
+app.include_router(social.open_)
 app.include_router(demo.router)
 app.include_router(chat.router)
 app.include_router(account.router)

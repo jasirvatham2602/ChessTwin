@@ -82,6 +82,18 @@ class Settings(BaseSettings):
     # Stockfish checks the twin's candidate moves before it plays, so it doesn't hang pieces the player wouldn't.
     twin_engine_check: bool = True
 
+    # Email digests of debriefs: an SMTP server and the address they come from. Unset: no email option in the app.
+    smtp_host: str | None = None
+    smtp_port: int = 587  # 465: TLS from the start; anything else: STARTTLS
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    mail_from: str | None = None
+    # Who push services can write to about this server's alerts: "mailto:you@example.com" or a web address.
+    push_contact: str | None = None
+    # Shared twins: games one visitor can start in a day, and moves the server works out at once.
+    guest_games_per_day: int = 20
+    guest_moves_at_once: int = 2
+
     # Exact endgame results for 5 to 7 pieces (up to 4 come with the app). Empty string: use Stockfish for those.
     tablebase_url: str = "https://tablebase.lichess.ovh/standard"
 

@@ -19,11 +19,27 @@ export interface ShareCard {
 
 /** `host` is the DOM id of the view that holds the print. Returns false where nothing was shared. */
 export async function sharePrint(card: ShareCard, size: ShareSize, host: string): Promise<boolean> {
-  if (Platform.OS !== 'web') {
-    const who = card.name ? `${card.name} is` : "I'm";
-    const r = await Share.share({ message: `${who} a ${card.archetype} on ChessTwin. ${card.line}` });
-    return r.action === Share.sharedAction;
-  }
+  const who = card.name ? `${card.name} is` : "I'm";
+  return shareCard(
+    { title: `The ${card.archetype}`, under: card.secondary && `with elements of the ${card.secondary}`, line: card.line, foot: [card.name, card.opening].filter(Boolean).join('  ·  '), words: `${who} a ${card.archetype} on ChessTwin. ${card.line}` },
+    size,
+    host,
+    'chessprint',
+  );
+}
+
+export interface PrintCard {
+  title: string;
+  under?: string | null;
+  line: string;
+  foot: string;
+  /** What phones share instead of the picture. */
+  words: string;
+}
+
+/** A dark card with a print on it. */
+export async function shareCard(card: PrintCard, size: ShareSize, host: string, file: string): Promise<boolean> {
+  if (Platform.OS !== 'web') return (await Share.share({ message: card.words })).action === Share.sharedAction;
   const svg = document.getElementById(host)?.querySelector('svg');
   if (!svg) throw new Error('The print is not on the page yet.');
   const { w, h } = SIZES[size];
@@ -59,22 +75,32 @@ export async function sharePrint(card: ShareCard, size: ShareSize, host: string)
     lines.forEach((l, i) => c.fillText(l, w / 2, y + i * lh));
     return y + lines.length * lh;
   };
-  const words = 400 + (card.secondary ? 44 : 0);
+  const words = 400 + (card.under ? 44 : 0);
   const ph = Math.min(h - words - 130, 1080);
   const top = size === 'story' ? 190 : 118;
   text('CHESSTWIN', size === 'story' ? 140 : 92, '600 26px Inter', '#D8B774');
   c.drawImage(img, (w - ph / 1.2) / 2, top, ph / 1.2, ph);
   let y = top + ph + 84;
-  y = text(`The ${card.archetype}`, y, '84px "Instrument Serif"', '#F5F2E9');
-  if (card.secondary) y = text(`with elements of the ${card.secondary}`, y - 30, '30px Inter', '#D8B774');
+  y = text(card.title, y, '84px "Instrument Serif"', '#F5F2E9');
+  if (card.under) y = text(card.under, y - 30, '30px Inter', '#D8B774');
   y = text(card.line, y + 14, '31px Inter', '#DCE6CF');
-  text([card.name, card.opening].filter(Boolean).join('  ·  '), Math.max(y + 20, h - 78), '600 27px Inter', '#93AA9D');
+  text(card.foot, Math.max(y + 20, h - 78), '600 27px Inter', '#93AA9D');
 
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
   if (!blob) throw new Error('The picture could not be made.');
+  // A phone's browser can hand the picture straight to another app.
+  const picture = new File([blob], `${file}-${size}.png`, { type: 'image/png' });
+  if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [picture] })) {
+    try {
+      await navigator.share({ files: [picture] });
+      return true;
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return false;
+    }
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `chessprint-${size}.png`;
+  a.download = `${file}-${size}.png`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   return true;

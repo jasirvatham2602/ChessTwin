@@ -10,7 +10,7 @@ import { colors, WIDE } from '@/lib/theme';
 // Pages without their own item in the phone bar or the sidebar: they highlight their section (see NavBar).
 // They stay ordinary routes (no `href: null`, which would also make them unreachable by URL); the custom
 // NavBar decides what to show.
-const HIDDEN = ['tree', 'repertoire', 'drill', 'practice', 'endgames', 'predict', 'mistakes', 'game', 'live', 'replay', 'debrief', 'opening', 'arena', 'compare', 'folders', 'students'];
+const HIDDEN = ['tree', 'repertoire', 'drill', 'practice', 'endgames', 'predict', 'mistakes', 'game', 'live', 'replay', 'debrief', 'opening', 'arena', 'compare', 'folders', 'students', 'challenge', 'friends', 'guess', 'report'];
 
 export default function TabLayout() {
   const { width } = useWindowDimensions();

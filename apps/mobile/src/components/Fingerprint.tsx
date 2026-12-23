@@ -190,16 +190,20 @@ function FingerprintImpl({
   onSelect,
   id = 'print',
   marks = true,
+  plain = false,
 }: {
   layer: Layer;
   /** An earlier print, shown left of `split` (0 to 1 across the width). */
   then?: Layer;
   split?: number;
-  piece: string;
+  /** The engraved piece in the middle; null leaves it empty. */
+  piece: string | null;
   selected?: PrintRegion | null;
   onSelect?: (r: PrintRegion) => void;
   id?: string;
   marks?: boolean;
+  /** Without its own background, on a panel of the same color. */
+  plain?: boolean;
 }) {
   const x = split * W;
   return (
@@ -219,7 +223,7 @@ function FingerprintImpl({
           <Stop offset="1" stopColor={PANEL} />
         </RadialGradient>
       </Defs>
-      <Rect width={W} height={H} fill={`url(#${id}-glow)`} />
+      {!plain && <Rect width={W} height={H} fill={`url(#${id}-glow)`} />}
       <G clipPath={`url(#${id}-tip)`}>
         <G clipPath={`url(#${id}-new)`}>
           <Ridges layer={layer} selected={selected} />
@@ -231,12 +235,14 @@ function FingerprintImpl({
         )}
       </G>
       <Ellipse cx={CX} cy={CY} rx={CORE - 3} ry={(CORE - 3) * 1.13} fill={PANEL} opacity={0.75} />
-      <SvgText x={CX} y={CY + 25} fontSize={74} textAnchor="middle" fill="#E5C78E" pointerEvents="none">
-        {GLYPH[piece]}
-      </SvgText>
+      {piece && (
+        <SvgText x={CX} y={CY + 25} fontSize={74} textAnchor="middle" fill="#E5C78E" pointerEvents="none">
+          {GLYPH[piece]}
+        </SvgText>
+      )}
       {/* Engraving: fine lines in the panel's color, so they only show on the piece. */}
       <G pointerEvents="none">
-        {Array.from({ length: 13 }, (_, i) => (
+        {Array.from({ length: piece ? 13 : 0 }, (_, i) => (
           <Line key={i} x1={CX - 30} x2={CX + 30} y1={CY - 34 + i * 5.2} y2={CY - 31 + i * 5.2} stroke={PANEL} strokeWidth={0.9} opacity={0.55} />
         ))}
       </G>
@@ -259,7 +265,7 @@ function FingerprintImpl({
             </G>
           );
         })}
-      {then && <Line x1={x} x2={x} y1={0} y2={H} stroke="#F5F2E9" strokeWidth={1.5} />}
+      {then && piece && <Line x1={x} x2={x} y1={0} y2={H} stroke="#F5F2E9" strokeWidth={1.5} />}
       {onSelect &&
         REGIONS.map((r, i) => {
           const a = (i * Math.PI) / 3 - Math.PI / 6;

@@ -128,6 +128,19 @@ The base network was trained on Lichess games. Chess.com ratings are on a differ
 
 The text and the plan questions are written by hand (`services/opening_notes.py`). Stockfish checked all 25 questions: the recommended move was within half a pawn of its best, and the other two at least 0.3 pawns worse than the recommended one. "Something new" suggests openings the player hasn't had, with the same kind of center as ones they often get.
 
+## Drawing on a board
+
+Arrows, rings and highlights (`src/lib/marks.ts`, `src/components/BoardMarks.tsx`) belong to a position, so they come back when you do. On a game of yours they are kept on this device; everywhere else they last as long as the page. Knight arrows bend. Yours look engraved and the engine's stay plain, and each meaning (idea, danger, key square) has its own engraving as well as its color. "Copy the game with your drawings" writes them as the `%cal` and `%csl` notes that Lichess, Chess.com and ChessBase read. In a timed match you can draw with the mouse or keyboard, and nothing checks what you drew.
+
+## Sharing, friends and the monthly report
+
+- **A shared twin** (`services/shares.py`) is a frozen copy. The public page under `/t/CODE` is answered from that copy alone. The server keeps a guest's moves and plays the twin's side itself, so results are real and the page can't be used as an engine for other positions. `CHESSAPP_GUEST_GAMES_PER_DAY` (20) and `CHESSAPP_GUEST_MOVES_AT_ONCE` (2) keep a small server usable. The QR code holds an 8-character code that lasts ten minutes; the link has 12 characters and lasts until it is turned off.
+- **Whose twin it is.** With accounts on, sharing needs a code in the player's public Lichess or Chess.com profile. Chess.com refreshes that data at most every 12 hours.
+- **Friends** (`services/friends.py`) need accounts. Asking for someone by username gives the same answer whether or not they exist, have ignored you or have blocked you.
+- **Guess the human** (`services/guess.py`) trains a separate twin without the games its clips come from. Answers stay on the server until every round has a guess. Below about 500 guesses the app says the number is too small to judge the twin by.
+- **Alerts** (`services/alerts.py`, `services/push.py`): one per playing session, 15 minutes after its last debrief, outside quiet hours and under a daily limit. Push needs no account with anyone; the server makes its own key on first use. Only the known push services are ever contacted. Email needs `CHESSAPP_SMTP_HOST`, `CHESSAPP_MAIL_FROM` and `CHESSAPP_PUBLIC_URL` (and usually `CHESSAPP_SMTP_USER` and `CHESSAPP_SMTP_PASSWORD`).
+- **The Twin Report** (`services/reports.py`) covers a finished month with at least 20 games. A result, habit or style is called changed only when chance is an unlikely explanation; otherwise it says steady. The "earlier twin" is trained on up to 400 games from before the month.
+
 ## Comparing players
 
 Two ChessPrints are compared by the direction of their six leanings (cosine, -1 to 1) with a range from resampled games. If the range includes zero it says "No clear match". The measures are relative to each player's own rating, so this is about style, not strength.

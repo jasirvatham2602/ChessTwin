@@ -28,8 +28,8 @@ interface NavItem {
 
 export const TABS: NavItem[] = [
   { route: 'index', label: 'Home', icon: 'home' },
-  { route: 'twin', label: 'My Twin', icon: 'user', also: ['profile', 'compare'] },
-  { route: 'play', label: 'Play', icon: 'play', also: ['live', 'replay', 'arena'] },
+  { route: 'twin', label: 'My Twin', icon: 'user', also: ['profile', 'compare', 'report'] },
+  { route: 'play', label: 'Play', icon: 'play', also: ['live', 'replay', 'arena', 'challenge', 'friends', 'guess'] },
   { route: 'games', label: 'Analyze', icon: 'bar-chart-2', also: ['game', 'tree', 'openings', 'opening', 'prep', 'debrief', 'folders', 'students'] },
   { route: 'study', label: 'Train', icon: 'target', also: ['drill', 'practice', 'endgames', 'predict', 'mistakes', 'repertoire'] },
   { route: 'coach', label: 'Coach', icon: 'message-circle' },
@@ -40,7 +40,7 @@ const owner = (items: NavItem[], current: string) => items.find((n) => n.route =
 
 export function NavBar({ state, navigateToTab, wide }: BottomTabBarProps & { wide: boolean }) {
   const current = state.routes[state.index].name;
-  if (current === 'live') return null; // a game in progress has the whole screen
+  if (current === 'live' || (current === 'report' && !wide)) return null; // a game in progress has the whole screen, and so does the monthly story
   const go = (route: string) => {
     const r = state.routes.find((x) => x.name === route);
     if (r) navigateToTab(r.key);

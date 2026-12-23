@@ -258,7 +258,9 @@ def test_twin_still_plays_without_an_engine(session, loaded, with_policy, monkey
     assert c["move"] and c["engine_checked"] is False
 
 
-def test_practice_variants(session, loaded, with_policy):
+def test_practice_variants(session, loaded, with_policy, monkeypatch):
+    # Without Stockfish, so the result is the same on every machine: it would narrow the tiny test network's choices.
+    monkeypatch.setattr(settings, "stockfish_path", "/nonexistent/stockfish")
     from app.services import spar
     from app.models import Game
     live = twin.train(session, loaded)

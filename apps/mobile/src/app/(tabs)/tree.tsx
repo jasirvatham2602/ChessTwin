@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Board } from '@/components/Board';
+import { PenBar, useMarks } from '@/components/BoardMarks';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { Button, ConfidenceBadge, DeltaBar, Empty, ErrorBox, Loading, Screen, Segmented, fmtDelta, usePhone } from '@/components/ui';
 import { api, type Color, type TreeChild } from '@/lib/api';
@@ -35,6 +36,7 @@ export default function TreeScreen() {
     enabled: !!username,
   });
 
+  const marks = useMarks(fen);
   if (!username) return <NeedsPlayer />;
 
   const children = q.data?.children ?? [];
@@ -42,7 +44,8 @@ export default function TreeScreen() {
 
   const board = (
     <View style={{ gap: space(2) }}>
-      <Board fen={fen} size={boardSize} orientation={color} lastMove={path.at(-1)?.uci} arrows={arrows} />
+      <Board fen={fen} size={boardSize} orientation={color} lastMove={path.at(-1)?.uci} arrows={arrows} marks={marks} />
+      <PenBar marks={marks} width={boardSize} />
       <Text style={[font.mono, { maxWidth: boardSize }]}>{movetext(path) || 'Starting position'}</Text>
       <View style={{ flexDirection: 'row', gap: space(2) }}>
         <Button title="Back" kind="secondary" onPress={() => setPath(path.slice(0, -1))} disabled={!path.length} />

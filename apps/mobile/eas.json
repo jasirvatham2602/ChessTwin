@@ -6,11 +6,11 @@
   "build": {
     "preview": {
       "distribution": "internal",
-      "env": { "EXPO_PUBLIC_API_URL": "https://repertoire-coach-api.onrender.com" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://repertoire-coach-ji.azurewebsites.net" }
     },
     "production": {
       "autoIncrement": true,
-      "env": { "EXPO_PUBLIC_API_URL": "https://repertoire-coach-api.onrender.com" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://repertoire-coach-ji.azurewebsites.net" }
     }
   },
   "submit": {

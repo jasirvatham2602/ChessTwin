@@ -8,7 +8,10 @@ export async function offlineLessons(on: boolean) {
       await navigator.serviceWorker.register('/sw.js');
       return;
     }
-    for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    for (const r of await navigator.serviceWorker.getRegistrations()) {
+      const url = (r.active ?? r.waiting ?? r.installing)?.scriptURL ?? '';
+      if (!url.endsWith('?push')) await r.unregister(); // the one for alerts keeps no pages
+    }
     await forgetOffline();
   } catch {}
 }

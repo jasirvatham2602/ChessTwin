@@ -86,16 +86,22 @@ const dark: typeof light = {
 
 // The same in both themes: the board keeps its own colors, as a real one would.
 const fixed = {
-  boardLight: '#EEF1DE',
-  boardDark: '#7F9E6C',
+  boardLight: '#F1EBDC',
+  boardDark: '#8FA58F',
   highlight: 'rgba(214, 242, 94, 0.65)',
   piece: '#202420',
   boardAccent: '#0B3825',
   boardGood: '#1F7A3D',
+  // What the player draws (components/BoardMarks.tsx). Dark enough to show on every board below.
+  markIdea: '#C9962E',
+  markDanger: '#C9543F',
+  markKey: '#226B49',
+  markLine: '#06291B',
 };
 
 /** Board colors to choose from: light square, dark square. */
 export const BOARDS = {
+  ivory: ['Ivory', '#F1EBDC', '#8FA58F'],
   forest: ['Forest', '#EEF1DE', '#7F9E6C'],
   walnut: ['Walnut', '#F0DDBF', '#B08362'],
   slate: ['Slate', '#E6EAEE', '#8296A8'],
@@ -107,7 +113,7 @@ const BOARD_KEY = 'repertoire-coach:board';
 
 export function boardChoice(): BoardChoice {
   const v = loadItem(BOARD_KEY);
-  return v && v in BOARDS ? (v as BoardChoice) : 'forest';
+  return v && v in BOARDS ? (v as BoardChoice) : 'ivory';
 }
 
 function board(): Pick<typeof fixed, 'boardLight' | 'boardDark'> {
@@ -124,7 +130,7 @@ function applyBoard() {
 }
 
 export function setBoard(choice: BoardChoice) {
-  saveItem(BOARD_KEY, choice === 'forest' ? null : choice);
+  saveItem(BOARD_KEY, choice === 'ivory' ? null : choice);
   if (Platform.OS === 'web') applyBoard();
 }
 

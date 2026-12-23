@@ -6,6 +6,7 @@ import { AppState, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Board } from '@/components/Board';
+import { useMarks } from '@/components/BoardMarks';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { ClockFace, IconAction, MoveList, Overlay, PlayerBar, PromotionPicker } from '@/components/play/live-ui';
 import { loadLive, enqueue, loadDots, loadQueue, newId, PAGE_ID, retryQueued, saveDots, saveLive, scope, useFlush, useLive, useQueue, useSaved } from '@/components/play/store';
@@ -181,6 +182,18 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
     const t = setTimeout(checkFlag, Math.max(0, at - Date.now()) + 1);
     return () => clearTimeout(t);
   }, [g, moved, checkFlag]);
+  // One warning a game, at ten seconds.
+  const warned = useRef(false);
+  useEffect(() => {
+    if (warned.current || moved || g.outcome || !g.clock || g.clock.running !== g.color) return;
+    const at = flagAt(g.clock);
+    if (at == null || at - Date.now() < 1000) return;
+    const t = setTimeout(() => {
+      warned.current = true;
+      buzz('warn');
+    }, Math.max(0, at - 10_000 - Date.now()));
+    return () => clearTimeout(t);
+  }, [g, moved]);
   useEffect(() => {
     if (moved) return;
     const wake = () => {
@@ -296,6 +309,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
       }
     }
     const piece = chess.get(sq as Square);
+    if (selected && sq !== selected && piece?.color !== chess.turn()) buzz('soft'); // it can't go there
     setSelected(piece && piece.color === chess.turn() ? sq : null);
   };
   const press = useRef(onSquare);
@@ -387,6 +401,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
       {clockFor(them)}
     </PlayerBar>
   );
+  const marks = useMarks(fen); // no pen here: a finger always moves pieces while the clock runs
   const board = (
     <Board
       fen={fen}
@@ -396,6 +411,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
       selected={selected}
       dots={dots}
       check={check}
+      marks={marks}
       onSquarePress={onSquarePress}
     />
   );

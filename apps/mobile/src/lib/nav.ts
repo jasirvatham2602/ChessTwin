@@ -21,6 +21,10 @@ const PARENT: Record<string, Href> = {
   '/folders': '/games',
   '/compare': '/twin',
   '/students': '/more',
+  '/challenge': '/play',
+  '/friends': '/play',
+  '/guess': '/play',
+  '/report': '/twin',
 };
 
 export function isNested(path: string): boolean {

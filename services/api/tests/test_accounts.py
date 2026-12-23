@@ -739,3 +739,33 @@ def test_one_analysis_at_a_time_on_the_server(two, monkeypatch):
         s.scalar(select(Player).where(Player.user_id == 1)).analysis_status = "running"
         s.commit()
     assert bob.post("/players/testplayer/analyze", json={"max_games": 2000}).status_code == 429
+
+
+def test_google_in_the_phone_app(site, with_google):
+    """The phone's browser signs in with Google; the app gets a code that works once and only with its own secret."""
+    import hashlib
+
+    phone_browser, app = site(), site()
+    verifier = "v" * 50
+    challenge = google._b64(hashlib.sha256(verifier.encode()).digest())
+    assert app.get("/auth/google/app", params={"challenge": "short"}).status_code == 422
+
+    def back(sub="g1"):
+        r = phone_browser.get("/auth/google/app", params={"challenge": challenge})
+        assert r.status_code == 303 and r.headers["location"].startswith("https://accounts.google.com/")
+        q = dict(p.split("=", 1) for p in r.headers["location"].split("?", 1)[1].split("&"))
+        with_google.sent["claims"] = {"iss": "https://accounts.google.com", "aud": "cid", "exp": time.time() + 60, "nonce": q["nonce"], "sub": sub, "given_name": "Ann"}
+        return phone_browser.get("/auth/google/callback", params={"state": q["state"], "code": "abc"})
+
+    r = back()
+    where = r.headers["location"]
+    assert where.startswith("repertoirecoach://signed-in?code=") and "rc_account" not in r.headers.get("set-cookie", "")
+    assert phone_browser.get("/players").status_code == 401  # the browser itself isn't signed in
+    code = where.split("code=")[1]
+    assert app.post("/auth/google/redeem", json={"code": code, "verifier": "x" * 50}).status_code == 401
+    assert app.post("/auth/google/redeem", json={"code": code, "verifier": verifier}).status_code == 401  # a wrong try uses it up
+    code = back().headers["location"].split("code=")[1]
+    assert app.post("/auth/google/redeem", json={"code": code, "verifier": verifier}).json()["user"]["username"] == "ann"
+    assert app.get("/players").status_code == 200
+    assert app.post("/auth/google/redeem", json={"code": code, "verifier": verifier}).status_code == 401
+    assert back("").headers["location"] == "repertoirecoach://signed-in?error=failed"

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Game, Player
-from . import debrief, engine
+from . import alerts, debrief, engine, reports
 from .importer import FETCHERS, import_games
 from .study import _now
 
@@ -92,6 +92,11 @@ def tick(session_factory_for) -> None:
                 continue
             try:
                 announce(look(factory, s, player))
+                alerts.tell(s, player)
+                alerts.digest(s, player)
+                if (month := reports.due(s, player)) and alerts.devices(s, player.id):
+                    reports.build(s, player, month)
+                    alerts.say(s, player.id, "Your Twin Report is ready", "Your month in about 45 seconds.", f"/report?month={month}")
             except Exception:  # a site that is down, or a game that doesn't parse, must not end the watch
                 s.rollback()
                 log.warning("could not look for new games of %s", player_id, exc_info=True)

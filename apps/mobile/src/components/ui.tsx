@@ -53,6 +53,7 @@ export function Screen({
   back,
   range = false,
   topBar = true,
+  sections = true,
 }: {
   children: ReactNode;
   scroll?: boolean;
@@ -63,6 +64,8 @@ export function Screen({
   back?: boolean;
   range?: boolean;
   topBar?: boolean;
+  /** The links to the other pages of the section. */
+  sections?: boolean;
 }) {
   const { width } = useWindowDimensions();
   const narrow = width < WIDE;
@@ -72,7 +75,7 @@ export function Screen({
   const inner = (
     <View style={[styles.inner, { maxWidth: wide ? 1240 : 820 }]}>
       {topBar && <TopBar range={range} />}
-      <SectionLinks path={path} narrow={narrow} />
+      {sections && <SectionLinks path={path} narrow={narrow} />}
       {(title || backRow) && (
         <View style={{ gap: space(1), marginTop: space(1) }}>
           {backRow && (
@@ -98,8 +101,8 @@ export function Screen({
 
 const SECTIONS: { to: string; label: string; also?: string }[][] = [
   [{ to: '/more', label: 'Settings & shortcuts' }],
-  [{ to: '/twin', label: 'My Twin' }, { to: '/profile', label: 'Strengths' }, { to: '/compare', label: 'Who you play like' }],
-  [{ to: '/play', label: 'Play' }, { to: '/arena', label: 'Arena' }],
+  [{ to: '/twin', label: 'My Twin' }, { to: '/profile', label: 'Strengths' }, { to: '/compare', label: 'Who you play like' }, { to: '/report', label: 'Twin Report' }],
+  [{ to: '/play', label: 'Play' }, { to: '/challenge', label: 'Challenge a friend' }, { to: '/friends', label: 'Friends' }, { to: '/guess', label: 'Guess the human' }, { to: '/arena', label: 'Arena' }],
   [{ to: '/games', label: 'Games' }, { to: '/debrief', label: 'Debriefs' }, { to: '/openings', label: 'Openings', also: '/tree' }, { to: '/prep', label: 'Opponents' }, { to: '/folders', label: 'Tournaments' }],
 ];
 

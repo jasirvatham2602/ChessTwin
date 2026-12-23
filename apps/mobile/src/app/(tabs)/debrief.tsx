@@ -4,20 +4,23 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { gameLine, openDebrief, useDebriefs, WatchSwitch } from '@/components/DebriefCard';
+import { AlertsCard } from '@/components/AlertsCard';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
+import { PhoneHeader } from '@/components/social-ui';
 import { Puzzle } from '@/components/Puzzle';
 import { Button, Card, Empty, ErrorBox, Icon, Loading, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { extras } from '@/lib/api-extras';
 import { hovered } from '@/lib/format';
+import { goBack } from '@/lib/nav';
 import { usePlayer } from '@/lib/player';
-import { colors, font, radius, space } from '@/lib/theme';
+import { colors, font, radius, space, WIDE } from '@/lib/theme';
 
 export default function DebriefScreen() {
   const { username } = usePlayer();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, fix } = useLocalSearchParams<{ id?: string; fix?: string }>();
   if (!username) return <NeedsPlayer />;
-  return id ? <One key={id} username={username} id={Number(id)} /> : <All username={username} />;
+  return id ? <One key={id} username={username} id={Number(id)} fix={fix === '1'} /> : <All username={username} />;
 }
 
 function All({ username }: { username: string }) {
@@ -28,6 +31,7 @@ function All({ username }: { username: string }) {
       {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
       {q.isLoading && <Loading label="Reading your latest games…" />}
       {d && (d.can_watch || d.watching) && <WatchSwitch username={username} watching={d.watching} desktop={d.desktop} />}
+      {d && (d.can_watch || d.watching) && <AlertsCard username={username} />}
       {d && !d.items.length && <Empty title="No analyzed games yet" body="A debrief needs engine analysis. Sync your games, and the newest ones are analyzed first." />}
       <View style={{ gap: space(2) }}>
         {d?.items.map((x) => (
@@ -48,11 +52,11 @@ function All({ username }: { username: string }) {
   );
 }
 
-function One({ username, id }: { username: string; id: number }) {
+function One({ username, id, fix }: { username: string; id: number; fix: boolean }) {
   const qc = useQueryClient();
   const { width } = useWindowDimensions();
   const q = useQuery({ queryKey: ['debrief', username, id], queryFn: () => extras.debrief(username, id), staleTime: Infinity });
-  const [step, setStep] = useState<number>();
+  const [step, setStep] = useState<number | undefined>(fix ? 0 : undefined); // an alert opens the exercise itself
   const [right, setRight] = useState(0);
   const d = q.data;
   const unseen = d && !d.seen;
@@ -66,10 +70,11 @@ function One({ username, id }: { username: string; id: number }) {
       </Screen>
     );
   const drill = step !== undefined ? d.fix[step] : undefined;
-  const done = step !== undefined && !drill;
+  const done = step !== undefined && !drill && d.fix.length > 0;
   const seeGame = () => router.push({ pathname: '/game', params: { id: String(id), ...(d.ply ? { ply: String(d.ply) } : {}) } });
   return (
-    <Screen back wide={!!drill || width < 900}>
+    <Screen back wide={!!drill || width < 900} topBar={!(drill && width < WIDE)} sections={!(drill && width < WIDE)}>
+      {drill && width < WIDE && <PhoneHeader title={step === 0 ? 'What did you miss here?' : 'The same idea, another game'} onBack={() => (fix ? goBack('/debrief') : setStep(undefined))} close />}
       {!drill && (
         <Card>
           <View style={{ gap: space(3) }}>
@@ -98,7 +103,7 @@ function One({ username, id }: { username: string; id: number }) {
       )}
       {drill && (
         <>
-          <Text style={font.title}>{step === 0 ? 'Back to the moment' : 'The same idea, another game'}</Text>
+          {width >= WIDE && <Text style={font.title}>{step === 0 ? 'What did you miss here?' : 'The same idea, another game'}</Text>}
           <Puzzle
             key={`${drill.game_id}-${drill.ply}`}
             drill={drill}

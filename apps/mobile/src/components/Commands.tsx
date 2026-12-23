@@ -38,6 +38,10 @@ const PAGES: { to: Href; label: string; icon: IconName; words: string; key?: str
   { to: '/coach', label: 'Coach', icon: 'message-circle', words: 'chat ask question', key: 'C' },
   { to: '/openings', label: 'Openings', icon: 'book-open', words: 'laboratory repertoire', key: 'O' },
   { to: '/arena', label: 'Twin arena', icon: 'award', words: 'tournament bracket knockout round robin pairings', key: 'B' },
+  { to: '/challenge', label: 'Challenge a friend', icon: 'share-2', words: 'qr code link share twin guest play', key: 'Q' },
+  { to: '/friends', label: 'Friends', icon: 'users', words: 'add request score', key: 'F' },
+  { to: '/guess', label: 'Guess the human', icon: 'help-circle', words: 'fooled twin real clip', key: 'G' },
+  { to: '/report', label: 'Twin Report', icon: 'calendar', words: 'month monthly recap story' },
   { to: '/debrief', label: 'Debriefs', icon: 'bell', words: 'after game', key: 'D' },
   { to: '/mistakes', label: 'Mistake library', icon: 'alert-triangle', words: 'blunders errors learned', key: 'M' },
   { to: '/endgames', label: 'Endgames', icon: 'flag', words: 'tablebase practice', key: 'E' },
@@ -200,6 +204,12 @@ function Keys() {
     [`${SEARCH_KEY} or /`, 'Search'],
     ['?', 'This list'],
     ['← →', 'Step through a game'],
+    ['Right-drag', 'Draw an arrow on a board'],
+    ['Right-click', 'Draw a ring'],
+    ['A + drag', 'Arrow, on a trackpad'],
+    ['H + click', 'Highlight a square'],
+    ['1 2 3', 'Draw an idea, a danger, a key square'],
+    ['Esc', 'Clear the drawing'],
     ...PAGES.filter((p) => p.key).map((p): [string, string] => [`G then ${p.key}`, p.label]),
   ];
   return (

@@ -5,11 +5,13 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { layerOf } from '@/components/ChessPrint';
 import { Fingerprint, PRINT_RATIO } from '@/components/Fingerprint';
+import { MatchCard } from '@/components/MatchCard';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { Button, Card, ErrorBox, Icon, Loading, Screen, Tag } from '@/components/ui';
 import { api, type ReadyPrint } from '@/lib/api';
 import { extras, type Compared, type PrintSide, type SimilarPlayer } from '@/lib/api-extras';
 import { hovered } from '@/lib/format';
+import { likeness } from '@/lib/match';
 import { usePlayer } from '@/lib/player';
 import { colors, font, radius, space } from '@/lib/theme';
 
@@ -28,9 +30,6 @@ export default function CompareScreen() {
   if (!username) return <NeedsPlayer />;
   return vs ? <Pair key={vs} username={username} vs={vs} /> : <Closest username={username} />;
 }
-
-/** In words, so a number isn't read as a percentage of sameness. */
-const word = (x: number, clear: boolean) => (!clear ? 'No clear match' : x >= 0.75 ? 'Very similar' : x >= 0.4 ? 'Similar' : x > 0 ? 'Slightly similar' : x > -0.4 ? 'Slightly opposite' : 'Opposite');
 
 function Closest({ username }: { username: string }) {
   const qc = useQueryClient();
@@ -92,7 +91,7 @@ function Row({ p }: { p: SimilarPlayer }) {
         </Text>
         <Text style={font.small}>{p.shared.length ? `${p.shared[0]}.` : 'No strong habit in common.'}</Text>
       </View>
-      <Tag label={word(p.closeness, p.clear)} tone={p.clear && p.closeness > 0 ? 'good' : 'neutral'} />
+      <Tag label={likeness(p.closeness, p.clear)} tone={p.clear && p.closeness > 0 ? 'good' : 'neutral'} />
       <Icon name="chevron-right" color={colors.faint} />
     </Pressable>
   );
@@ -108,12 +107,12 @@ function Pair({ username, vs }: { username: string; vs: string }) {
       {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
       {(q.isLoading || d?.state === 'building') && <Loading label={d?.state === 'building' ? `Reading ${d.who === 'you' ? 'your' : 'their'} decisions: ${d.done} of ${d.total} games…` : 'Comparing…'} />}
       {d?.state === 'few' && <Card><Text style={font.body}>{d.who === 'you' ? 'You need' : 'They need'} {d.needed} games for a ChessPrint. There are {d.games}.</Text></Card>}
-      {d?.state === 'ready' && <Result d={d} />}
+      {d?.state === 'ready' && <Result d={d} mine={username.replace(/^(chesscom|pgn):/, '')} />}
     </Screen>
   );
 }
 
-function Result({ d }: { d: Extract<Compared, { state: 'ready' }> }) {
+function Result({ d, mine }: { d: Extract<Compared, { state: 'ready' }>; mine: string }) {
   const wide = useWindowDimensions().width >= 900;
   const clear = d.range[0] > 0 || d.range[1] < 0;
   return (
@@ -122,9 +121,11 @@ function Result({ d }: { d: Extract<Compared, { state: 'ready' }> }) {
         <Print side={d.you} name="You" id="you" />
         <Print side={d.them} name={d.name} id="them" />
       </View>
+      {/* A well-known player's name doesn't go on a picture made for sharing. */}
+      <MatchCard you={d.you} them={d.them} range={d.range} name={d.name} mine={mine} theirs={STRONG.some((x) => x.handle === d.handle.toLowerCase()) ? null : d.name} id="match-art" closeness={d.closeness} onPlay={() => router.push({ pathname: '/play', params: { vs: d.handle } })} />
       <Card>
         <View style={{ gap: space(2) }}>
-          <Text style={font.title}>{word(d.closeness, clear)}</Text>
+          <Text style={font.title}>{likeness(d.closeness, clear)}</Text>
           {d.shared.map((s) => (
             <Text key={s} style={font.body}>
               {s}.

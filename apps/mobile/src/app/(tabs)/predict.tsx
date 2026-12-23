@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Board } from '@/components/Board';
+import { PenBar, useMarks } from '@/components/BoardMarks';
 import { MoveBoard, type Picked } from '@/components/MoveBoard';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { TrainNav } from '@/components/SectionNav';
@@ -79,6 +80,7 @@ function Position({ username, p, number, total, twin, onAnswer, onNext }: { user
     { title: 'What did you play in the game?', body: 'You were here before. Play the move you think you chose then.' },
     ...(twin ? [{ title: 'What would your twin play?', body: 'It learned from your games. Play the move you think it would choose.' }] : []),
   ];
+  const marks = useMarks(p.fen);
   const step = steps[picks.length];
   const r = send.data;
   const pick = (m: Picked) => {
@@ -94,11 +96,14 @@ function Position({ username, p, number, total, twin, onAnswer, onNext }: { user
           <Text style={font.small}>{step.body}</Text>
         </View>
       )}
-      {r || !step ? (
-        <Board fen={p.fen} size={size} orientation={p.color} lastMove={r ? null : p.last} arrows={r ? arrowsOf(r) : []} />
-      ) : (
-        <MoveBoard key={picks.length} fen={p.fen} size={size} orientation={p.color} lastMove={p.last} onMove={pick} />
-      )}
+      <View style={{ gap: space(3), width: size }}>
+        {r || !step ? (
+          <Board fen={p.fen} size={size} orientation={p.color} lastMove={r ? null : p.last} arrows={r ? arrowsOf(r) : []} marks={marks} />
+        ) : (
+          <MoveBoard key={picks.length} fen={p.fen} size={size} orientation={p.color} lastMove={p.last} onMove={pick} marks={marks} />
+        )}
+        <PenBar marks={marks} />
+      </View>
       <Card style={wide ? { flex: 1, minWidth: 280 } : undefined}>
         <Text style={font.tiny}>
           Position {number} of {total} · {p.color === 'white' ? 'White' : 'Black'} to move

@@ -6,6 +6,7 @@ import { Platform, Pressable, Share, StyleSheet, Text, TextInput, useWindowDimen
 
 import { ChessPrint } from '@/components/ChessPrint';
 import { Board } from '@/components/Board';
+import { PenBar, useMarks } from '@/components/BoardMarks';
 import { Markdown } from '@/components/Markdown';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { Button, Card, ErrorBox, Icon, Screen, Segmented, Tag } from '@/components/ui';
@@ -70,7 +71,7 @@ export default function TwinScreen() {
         <Card
           title="Play a real game"
           icon="clock"
-          subtitle="Bullet, blitz or rapid with a real clock and no help: no hints, no arrows, no takebacks. Analyze it afterwards."
+          subtitle="Bullet, blitz or rapid with a real clock and no help: no hints, no engine arrows, no takebacks. Analyze it afterwards."
         >
           <Button title="Play a real game" icon="play" onPress={() => router.navigate(vs ? { pathname: '/play', params: { vs } } : '/play')} />
         </Card>
@@ -609,6 +610,7 @@ function PlayTwin({ username, model, vs }: { username: string; model: TwinInfo |
     sync();
   };
   const moves: TwinMoveOption[] = pred.data?.moves.slice(0, 5) ?? [];
+  const marks = useMarks(fen);
   const arrows = showThoughts && moves[0] && !over ? [{ from: moves[0].uci.slice(0, 2), to: moves[0].uci.slice(2, 4), color: colors.boardAccent }] : [];
 
   return (
@@ -647,7 +649,8 @@ function PlayTwin({ username, model, vs }: { username: string; model: TwinInfo |
       )}
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: space(5), alignItems: 'flex-start' }}>
         <View style={{ gap: space(3) }}>
-          <Board fen={fen} size={size} orientation={me} lastMove={last} selected={selected} onSquarePress={onSquare} arrows={arrows} />
+          <Board fen={fen} size={size} orientation={me} lastMove={last} selected={selected} onSquarePress={onSquare} arrows={arrows} marks={marks} />
+          <PenBar marks={marks} width={size} />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), alignItems: 'center' }}>
             <Button title="New game as White" kind="secondary" onPress={() => reset('white')} />
             <Button title="New game as Black" kind="secondary" onPress={() => reset('black')} />

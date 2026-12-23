@@ -5,13 +5,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import { BigBoard } from '@/components/BigBoard';
+import { MarkCheck, type Judged } from '@/components/MarkCheck';
+import { PenBar, useMarks, type Marks } from '@/components/BoardMarks';
 import { EvalGraph } from '@/components/EvalGraph';
 import { EvalBar, ExplorePanel, useExploration } from '@/components/Explore';
 import { noSelect, Sheet } from '@/components/Hold';
 import { MoveBoard, type Picked } from '@/components/MoveBoard';
+import { copyText, savePgn } from '@/components/play/pgn';
 import { Button, Card, ErrorBox, Icon, Loading, Screen, Segmented, Tag, usePhone } from '@/components/ui';
 import { api, type Color, type GameDetail, type MoveRow } from '@/lib/api';
 import { fmtClock, fmtEval, hovered } from '@/lib/format';
+import { pgnWithMarks, positionKey } from '@/lib/marks';
 import { usePlayer } from '@/lib/player';
 import { colors, font, moveLabel, radius, space } from '@/lib/theme';
 
@@ -70,7 +74,7 @@ export default function GameReview() {
   const q = useQuery({ queryKey: ['game', username, id], queryFn: () => api.game(username!, Number(id)), enabled: !!username && !!id });
   if (q.isLoading)
     return (
-      <Screen back title="Game review">
+      <Screen back title="Look back at your game">
         <Loading label="Loading game…" />
       </Screen>
     );
@@ -81,10 +85,10 @@ export default function GameReview() {
       </Screen>
     );
   if (!q.data) return null;
-  return <Review key={`${id}-${ply}`} game={q.data} startPly={ply ? Number(ply) : 0} />;
+  return <Review key={`${id}-${ply}`} game={q.data} handle={username!} startPly={ply ? Number(ply) : 0} />;
 }
 
-function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
+function Review({ game, handle, startPly }: { game: GameDetail; handle: string; startPly: number }) {
   const n = game.moves.length;
   const costliest = useMemo(
     () =>
@@ -98,7 +102,12 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
   // Arriving at one of the player's moves shows the position it was chosen in: that's where the better moves were.
   const [before, setBefore] = useState(!!game.moves[ply - 1]?.by_player);
   const [tries, setTries] = useState<Picked[]>([]);
+  // Mark, then check: while `marking`, nothing on the page gives the answer away.
+  const [marking, setMarking] = useState(false);
+  const [judged, setJudged] = useState<Judged | null>(null);
   const go = (p: number, showBefore = false) => {
+    setMarking(false);
+    setJudged(null);
     setPlyOnly(Math.max(0, Math.min(n, p)));
     setBefore(showBefore);
     setTries([]);
@@ -135,6 +144,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
 
   const base = fullFen(game, before ? ply - 1 : ply);
   const fen = tries[tries.length - 1]?.fen ?? base;
+  const marks = useMarks(fen, `${handle}:${game.id}`);
   const playedUci = before && !tries.length ? (current?.uci ?? null) : null;
   const view = useExploration(playing ? null : fen, playedUci);
   // The position before the last try, to judge that try. Nearly always already known.
@@ -146,7 +156,8 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
   };
   const bestUci = view.data?.lines[0]?.uci ?? current?.best_uci;
   const arrow = (uci: string, color: string) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), color });
-  const arrows = playedUci
+  const secret = marking && !judged;
+  const arrows = secret ? [] : playedUci
     ? [...(playedUci !== bestUci ? [arrow(playedUci, colors.mistake)] : []), ...(bestUci ? [arrow(bestUci, colors.boardGood)] : [])]
     : [];
 
@@ -183,18 +194,47 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
       lastMove={tries.length ? tries[tries.length - 1].uci : before ? game.moves[ply - 2]?.uci : current?.uci}
       arrows={arrows}
       explain
+      marks={marks}
       onMove={(m) => {
         setPlaying(false);
         setTries([...tries, m]);
       }}
     />
   );
+  const bestSan = current?.best_uci && before && !tries.length ? sanOf(base, current.best_uci) : null;
+  const markCheck =
+    current?.by_player && current.best_uci && bestSan ? (
+      <MarkCheck
+        key={ply}
+        handle={handle}
+        fen={base}
+        best={{ uci: current.best_uci, san: bestSan }}
+        marks={marks}
+        on={marking}
+        done={judged}
+        onDone={(j) => (marks.setPen(false), setJudged(j))}
+        onStart={() => {
+          setPlaying(false);
+          setJudged(null);
+          setMarking(true);
+          marks.setPen(true);
+        }}
+        onStop={() => {
+          marks.setPen(false);
+          setJudged(null);
+          setMarking(false);
+        }}
+        move={{ label: `${moveNo(current.ply)}${current.san}`, grade: quality(current)?.label ?? null, bad: quality(current)?.tone === 'bad', from: winFor(game.moves[current.ply - 2], game.color), to: winFor(current, game.color) }}
+      />
+    ) : null;
   const boardCol = (
     <View style={{ gap: space(3), width: boardSize }}>
-      <EvalBar data={view.data} width={boardSize} orientation={game.color} />
+      {!secret && <EvalBar data={view.data} width={boardSize} orientation={game.color} />}
       {board(boardSize)}
       {nav(false)}
-      {current && !tries.length && (
+      <PenBar marks={marks} />
+      {!two && markCheck}
+      {current && !tries.length && !marking && (
         <Segmented
           options={[
             { value: 'before', label: `Before ${current.san}` },
@@ -204,7 +244,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
           onChange={(v) => go(ply, v === 'before')}
         />
       )}
-      {!playing && (
+      {!playing && !marking && (
         <ExplorePanel
           q={view}
           tries={tries}
@@ -228,8 +268,9 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
 
   const middle = (
     <View style={two ? { flex: 1, gap: space(3), minWidth: 320 } : { gap: space(3) }}>
+      {two && markCheck}
       <MoveTable game={game} ply={ply} onSelect={go} />
-      <WhyCostly game={game} m={current} costliest={costliest} onSelect={(p) => go(p, true)} />
+      {!secret && <WhyCostly game={game} m={current} costliest={costliest} onSelect={(p) => go(p, true)} />}
     </View>
   );
 
@@ -237,6 +278,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
     <View style={two ? { gap: space(3), width: three ? 340 : undefined, flex: three ? undefined : 1, minWidth: 300 } : { gap: space(3) }}>
       <CoachBox game={game} m={current} />
       <NextInPlan />
+      <MarkedPgn game={game} me={handle.replace(/^(chesscom|pgn):/, '')} marks={marks} />
       {(game.url ?? game.lichess_url) ? (
         <Button title={`Open on ${platform}`} kind="secondary" icon="external-link" onPress={() => Linking.openURL(game.url ?? game.lichess_url)} />
       ) : null}
@@ -244,7 +286,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
   );
 
   return (
-    <Screen back title="Game review" subtitle={subtitle}>
+    <Screen back title="Look back at your game" subtitle={subtitle}>
       {big && (
         <BigBoard
           onClose={() => setBig(false)}
@@ -253,6 +295,7 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
             <View style={{ gap: space(2) }}>
               <EvalBar data={view.data} width={200} orientation={game.color} />
               {nav(true)}
+              <PenBar marks={marks} />
               {tries.length > 0 && <Button title="Back to the game" kind="secondary" onPress={() => setTries([])} />}
             </View>
           }
@@ -286,6 +329,35 @@ function Review({ game, startPly }: { game: GameDetail; startPly: number }) {
       )}
     </Screen>
   );
+}
+
+/** Once something is drawn on a position of the game: the game with the drawings, for a coach or another site. */
+function MarkedPgn({ game, me, marks }: { game: GameDetail; me: string; marks: Marks }) {
+  const [copied, setCopied] = useState(false);
+  const fens = useMemo(() => [START, ...game.moves.map((m) => m.fen_after)], [game.moves]);
+  if (!fens.some((f) => marks.all[positionKey(f)])) return null;
+  const copy = async () => {
+    const [w, b] = game.color === 'white' ? [me, game.opp_name] : [game.opp_name, me];
+    const won = (game.result === 'win') === (game.color === 'white');
+    const text = pgnWithMarks(
+      [
+        ['Event', 'ChessTwin'],
+        ['Site', game.url ?? game.lichess_url ?? '?'],
+        ['Date', game.played_at.slice(0, 10).replaceAll('-', '.')],
+        ['White', w],
+        ['Black', b],
+        ['Result', game.result === 'draw' ? '1/2-1/2' : won ? '1-0' : '0-1'],
+      ],
+      game.moves.map((m) => m.san),
+      fens,
+      marks.all,
+    );
+    if (await copyText(text)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else await savePgn(text, `chesstwin-${game.id}.pgn`);
+  };
+  return <Button title={copied ? 'Copied' : 'Copy the game with your drawings'} kind="secondary" icon="copy" onPress={() => void copy()} />;
 }
 
 function NavButton({ icon, onPress, label }: { icon: React.ComponentProps<typeof Icon>['name']; onPress: () => void; label: string }) {

@@ -2,9 +2,10 @@ import { Chess, type Square } from 'chess.js';
 import { useMemo, useState } from 'react';
 
 import type { Color } from '@/lib/api';
-import { buzzMove } from '@/lib/haptics';
+import { buzz, buzzMove } from '@/lib/haptics';
 
 import { Board, type Arrow } from './Board';
+import type { Marks } from './BoardMarks';
 
 export interface Picked {
   uci: string;
@@ -21,6 +22,7 @@ export function MoveBoard({
   arrows,
   onMove,
   explain,
+  marks,
 }: {
   fen: string;
   size: number;
@@ -30,6 +32,7 @@ export function MoveBoard({
   onMove?: (m: Picked) => void;
   /** Hold a piece to see what attacks and guards it. */
   explain?: boolean;
+  marks?: Marks;
 }) {
   const game = useMemo(() => new Chess(fen), [fen]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -38,11 +41,12 @@ export function MoveBoard({
     if (selected && targets.includes(sq as Square)) {
       const m = new Chess(fen).move({ from: selected, to: sq, promotion: 'q' });
       setSelected(null);
-      buzzMove(m.san);
+      if (!m.san.includes('#')) buzzMove(m.san); // the end of a game has a touch of its own
       onMove!({ uci: m.from + m.to + (m.promotion ?? ''), san: m.san, fen: m.after });
       return;
     }
     const piece = game.get(sq as Square);
+    if (selected && sq !== selected && piece?.color !== game.turn()) buzz('soft'); // it can't go there
     setSelected(piece && piece.color === game.turn() ? sq : null);
   };
   return (
@@ -55,6 +59,7 @@ export function MoveBoard({
       selected={selected}
       dots={targets}
       explain={explain}
+      marks={marks}
       onSquarePress={onMove ? onSquare : undefined}
     />
   );

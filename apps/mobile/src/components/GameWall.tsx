@@ -11,6 +11,7 @@ import { colors, font, radius, space } from '@/lib/theme';
 
 import { BigBoard } from './BigBoard';
 import { Board } from './Board';
+import { PenBar, useMarks } from './BoardMarks';
 import { EvalBar, ExplorePanel, useExploration } from './Explore';
 import { MoveBoard, type Picked } from './MoveBoard';
 import { Fit, winChance } from './play/charts';
@@ -193,6 +194,7 @@ export function GameViewer({ g, loadEvals }: { g: WallGame; loadEvals?: () => Pr
   const fen = tries[tries.length - 1]?.fen ?? base;
   const view = useExploration(playing ? null : fen, null);
   const prior = useExploration(tries.length ? (tries[tries.length - 2]?.fen ?? base) : null, null);
+  const marks = useMarks(fen);
   const best = tries.length ? null : view.data?.lines[0]?.uci;
   const play = (uci: string) => {
     const m = new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
@@ -214,6 +216,7 @@ export function GameViewer({ g, loadEvals }: { g: WallGame; loadEvals?: () => Pr
       fen={fen}
       size={size}
       explain
+      marks={marks}
       orientation={orientation}
       lastMove={tries.length ? tries[tries.length - 1].uci : steps[ply].last}
       arrows={best && !playing ? [{ from: best.slice(0, 2), to: best.slice(2, 4), color: colors.boardGood }] : []}
@@ -259,6 +262,7 @@ export function GameViewer({ g, loadEvals }: { g: WallGame; loadEvals?: () => Pr
             <Step icon="chevrons-right" label="Last position" onPress={() => go(end)} disabled={ply >= end} />
             <Step icon="maximize-2" label="Big board" onPress={() => setBig(true)} />
           </View>
+          <PenBar marks={marks} />
         </View>
         <View style={{ flex: wide ? 1 : undefined, gap: space(4), minWidth: 0 }}>
           {evals && evals.length > 0 ? <Fit>{(w) => <Graph evals={evals} n={end} ply={ply} width={w} height={80} onSelect={go} />}</Fit> : late.isFetching && <Text style={font.small}>Evaluating every move…</Text>}

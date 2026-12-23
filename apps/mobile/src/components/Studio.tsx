@@ -5,6 +5,7 @@ import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { api, type CustomTwin, type SparOptions, type SparReport, type TwinVersion } from '@/lib/api';
 import { colors, font, WIDE } from '@/lib/theme';
 import { Board, GLYPH } from './Board';
+import { PenBar, useMarks } from './BoardMarks';
 import { PracticeReport } from './PracticeReport';
 import { Dials, NEUTRAL } from './Dials';
 import { Button, Segmented } from './ui';
@@ -242,6 +243,7 @@ function Match({ username, setup, leave }: { username: string; setup: Setup; lea
     for (const m of history) g.move(m);
     return g;
   }, [history, setup.line]);
+  const marks = useMarks(game.fen());
   const ours = game.turn() === (setup.black ? 'b' : 'w');
   const done = game.isGameOver();
   async function reply(position: Chess, list: string[]) {
@@ -350,9 +352,11 @@ function Match({ username, setup, leave }: { username: string; setup: Setup; lea
         orientation={setup.black ? 'black' : 'white'}
         selected={selected}
         onSquarePress={tap}
+        marks={marks}
         lastMove={last ? last.from + last.to : null}
         dots={selected ? game.moves({ square: selected, verbose: true }).map((m) => m.to) : []}
       />
+      <PenBar marks={marks} width={Math.min(width - 48, 510)} />
       {!!promotion && (
         <View style={{ flexDirection: 'row' }}>
           {['q', 'r', 'b', 'n'].map((p) => (

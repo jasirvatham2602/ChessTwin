@@ -8,6 +8,7 @@ import { useAccount } from '@/lib/account';
 import { api, PLATFORM_LABEL, platformOf, type Player } from '@/lib/api';
 import { hovered } from '@/lib/format';
 import { goBack, isNested } from '@/lib/nav';
+import { forgetMarks } from '@/components/BoardMarks';
 import { forgetOffline } from '@/lib/offline';
 import { usePlayer } from '@/lib/player';
 import { colors, font, PHONE, radius, shadow, space, WIDE, sans } from '@/lib/theme';
@@ -160,6 +161,7 @@ function PlayerMenu({ player, close }: { player: Player | undefined; close: () =
     mutationFn: () => api.deletePlayer(player!.handle),
     onSuccess: () => {
       qc.clear();
+      forgetMarks(player!.handle);
       void forgetOffline().catch(() => {});
       setUsername(null);
       close();

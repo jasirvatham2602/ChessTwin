@@ -5,6 +5,7 @@ import { Platform, Text, View } from 'react-native';
 
 import { extras, type DebriefItem } from '@/lib/api-extras';
 import { usePlayer } from '@/lib/player';
+import { pushOnFor } from '@/lib/push';
 import { loadItem, saveItem } from '@/lib/storage';
 import { colors, font, space } from '@/lib/theme';
 
@@ -34,7 +35,7 @@ export function DebriefWatcher() {
   const d = useDebriefs(username).data;
   const newest = d?.items[0];
   useEffect(() => {
-    if (!username || !newest || newest.seen || !d.watching || d.desktop) return;
+    if (!username || !newest || newest.seen || !d.watching || d.desktop || pushOnFor() === username) return; // that one arrives as a push
     const key = LAST + username;
     if (Number(loadItem(key) ?? 0) === newest.game_id) return;
     saveItem(key, String(newest.game_id));

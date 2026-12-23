@@ -98,7 +98,16 @@
             ]
           }
         }
-      ]
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "ChessTwin uses the camera to scan a friend’s QR code.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      "expo-web-browser"
     ],
     "scheme": "repertoirecoach",
     "experiments": {

@@ -4,9 +4,11 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { Board } from './Board';
+import { PenBar, useMarks } from './BoardMarks';
 import { Button, Card } from './ui';
 import { api, type Drill } from '@/lib/api';
 import { usePlayer } from '@/lib/player';
+import { buzz } from '@/lib/haptics';
 import { colors, font, space } from '@/lib/theme';
 
 type Outcome = { kind: 'correct' } | { kind: 'also'; san: string } | { kind: 'checking'; san: string } | { kind: 'wrong'; san: string; why: string | null } | { kind: 'revealed' } | null;
@@ -41,6 +43,7 @@ export function Puzzle({
     retry: false,
   });
   const finish = (o: Outcome, correct: boolean) => {
+    if (o?.kind !== 'revealed') buzz(correct ? 'good' : 'bad');
     setOutcome(o);
     onDone(correct);
   };
@@ -80,6 +83,7 @@ export function Puzzle({
     }
   };
 
+  const marks = useMarks(outcome?.kind === 'wrong' || outcome?.kind === 'revealed' ? drill.fen : fen);
   const showBest = outcome?.kind === 'wrong' || outcome?.kind === 'revealed';
   const arrows = showBest
     ? [{ from: drill.best_uci.slice(0, 2), to: drill.best_uci.slice(2, 4), color: colors.boardGood }]
@@ -94,15 +98,19 @@ export function Puzzle({
         alignItems: width >= 900 ? 'flex-start' : 'stretch',
       }}
     >
-      <Board
-        fen={showBest ? drill.fen : fen}
-        size={size}
-        orientation={drill.color}
-        lastMove={showBest ? null : last}
-        arrows={arrows}
-        selected={selected}
-        onSquarePress={onSquare}
-      />
+      <View style={{ gap: space(3), width: size, alignSelf: width >= 900 ? undefined : 'center' }}>
+        <Board
+          fen={showBest ? drill.fen : fen}
+          size={size}
+          orientation={drill.color}
+          lastMove={showBest ? null : last}
+          arrows={arrows}
+          selected={selected}
+          marks={marks}
+          onSquarePress={onSquare}
+        />
+        <PenBar marks={marks} />
+      </View>
       <Card style={width >= 900 ? { flex: 1, minWidth: 280 } : undefined}>
         <Text style={font.tiny}>
           Position {number} of {total}

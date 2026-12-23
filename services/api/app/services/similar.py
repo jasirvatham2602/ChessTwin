@@ -50,7 +50,7 @@ def _shared(a: "cp.Sample", b: "cp.Sample") -> list[str]:
     """Habits both lean toward, strongest first."""
     rows = [(min(abs(x), abs(y)), n, x > 0) for n, x, y in zip(pf.NAMES, a.effects, b.effects, strict=True)
             if np.isfinite(x) and np.isfinite(y) and x * y > 0 and min(abs(x), abs(y)) >= cp.EMERGING]
-    return [f"Both {cp.MORE[n]} {'more' if up else 'less'} often than is typical" for _, n, up in sorted(rows, reverse=True)[:3]]
+    return [f"Both {cp.MORE[n].replace('your ', 'their ')} {'more' if up else 'less'} often than is typical" for _, n, up in sorted(rows, reverse=True)[:3]]
 
 
 def similar(session: Session, player: Player) -> dict:

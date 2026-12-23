@@ -1,6 +1,8 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
+import { InstallCard } from '@/components/InstallCard';
+import { TakeAway } from '@/components/MoveData';
 import { ListGroup, ListRow } from '@/components/phone';
 import { BoardSwitch, ThemeSwitch, VibrationSwitch } from '@/components/ThemeSwitch';
 import { Card, Screen } from '@/components/ui';
@@ -19,10 +21,14 @@ export default function More() {
       </ListGroup>
       <ListGroup title="After your games">
         <ListRow first icon="bell" title="Debriefs" body="Where each game turned, and a one-minute fix" onPress={() => router.navigate('/debrief')} />
+        <ListRow icon="calendar" title="Twin Report" body="Your month in about 45 seconds" onPress={() => router.navigate('/report')} />
         <ListRow icon="users" title="Who you play like" body="Your style next to other players’" onPress={() => router.navigate('/compare')} />
       </ListGroup>
       <ListGroup title="Together">
-        <ListRow first icon="award" title="Twin arena" body="Twins against each other, one match or a tournament" onPress={() => router.navigate('/arena')} />
+        <ListRow first icon="share-2" title="Challenge a friend" body="A QR code or link: they play your twin, no account needed" onPress={() => router.navigate('/challenge')} />
+        <ListRow icon="user-plus" title="Friends" body="Scores against each other’s twins" onPress={() => router.navigate('/friends')} />
+        <ListRow icon="help-circle" title="Guess the human" body="Which clip was you, and which was your twin?" onPress={() => router.navigate('/guess')} />
+        <ListRow icon="award" title="Twin arena" body="Twins against each other, one match or a tournament" onPress={() => router.navigate('/arena')} />
         <ListRow icon="clipboard" title="Coach’s workspace" body="Students, homework and notes" onPress={() => router.navigate('/students')} />
       </ListGroup>
       <ListGroup title="Prepare">
@@ -38,6 +44,8 @@ export default function More() {
           {CAN_VIBRATE && <VibrationSwitch />}
         </View>
       </Card>
+      <InstallCard />
+      {!user && <TakeAway />}
       <ListGroup title="Settings">
         {user && <ListRow first icon="settings" title="Account" body={`Signed in as ${user.username}`} onPress={() => router.push('/account')} />}
         <ListRow first={!user} icon="shield" title="Privacy" body="How your data is handled" onPress={() => router.push('/privacy')} />

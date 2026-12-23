@@ -32,6 +32,8 @@ class User(Base):
     recovery_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
+    # Whether typing this exact username can send a friend request (off unless turned on).
+    findable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class UserSession(Base):
@@ -90,6 +92,9 @@ class Player(Base):
     repertoire: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     # Look for new games every few minutes and send a debrief after each one (services/watch.py).
     watch: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Proof that this account is the user's own (services/shares.py): the code to put in the profile, and when it was seen there.
+    proof_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    proved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # passive_deletes: let the database's ON DELETE CASCADE remove games, moves and insights in one go.
     games: Mapped[list["Game"]] = relationship(back_populates="player", cascade="all, delete-orphan", passive_deletes=True)
@@ -421,5 +426,157 @@ class Student(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)  # the coach
     student_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class Share(Base):
+    """Something people without an account can open by its link: a frozen copy of a twin, or a Guess the human set.
+    It holds everything the public page shows, so that page never reads the player's own data."""
+
+    __tablename__ = "shares"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # twin|guess
+    code: Mapped[str] = mapped_column(String(16), unique=True)
+    nickname: Mapped[str] = mapped_column(String(24))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    data: Mapped[dict] = mapped_column(JSON)  # twin: print, rating, metrics; guess: the rounds with their answers
+    weights: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+
+
+class QuickCode(Base):
+    """A code that opens a shared twin for ten minutes, for someone sitting next to you."""
+
+    __tablename__ = "quick_codes"
+
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    share_id: Mapped[int] = mapped_column(ForeignKey("shares.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    adds_friend: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class GuestGame(Base):
+    """A game someone played against a shared twin. The server keeps the moves, so the result can't be made up."""
+
+    __tablename__ = "guest_games"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    share_id: Mapped[int] = mapped_column(ForeignKey("shares.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(24))
+    color: Mapped[str] = mapped_column(String(5))
+    moves: Mapped[list] = mapped_column(JSON)  # UCI
+    result: Mapped[str | None] = mapped_column(String(4), nullable=True)  # win|draw|loss for the guest; null while playing
+    ending: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    moved_at: Mapped[datetime] = mapped_column(DateTime)
+    seen: Mapped[bool] = mapped_column(Boolean, default=False)  # by the twin's owner
+    reaction: Mapped[str | None] = mapped_column(String(8), nullable=True)  # from the owner
+    # The guest's clock, if they chose one. Only the guest is timed: the twin answers at once.
+    left_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    increment_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class GuessAnswer(Base):
+    """One guess at which of two clips a person played. Nothing about who guessed."""
+
+    __tablename__ = "guess_answers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    share_id: Mapped[int] = mapped_column(ForeignKey("shares.id", ondelete="CASCADE"), index=True)
+    round: Mapped[int] = mapped_column(Integer)
+    right: Mapped[bool] = mapped_column(Boolean)
+    by_owner: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Friendship(Base):
+    """A friend request (accepted=False) or a friendship. `ignored`: the receiver put it away; the sender isn't told."""
+
+    __tablename__ = "friendships"
+    __table_args__ = (UniqueConstraint("from_id", "to_id", name="uq_friendships_pair"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    from_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    to_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    accepted: Mapped[bool] = mapped_column(Boolean, default=False)
+    ignored: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Block(Base):
+    __tablename__ = "blocks"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    blocked_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+
+class AlertSettings(Base):
+    """How a player wants to hear about finished games."""
+
+    __tablename__ = "alert_settings"
+
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), primary_key=True)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    quiet_from: Mapped[int] = mapped_column(Integer, default=22)  # hours, local time; equal: no quiet hours
+    quiet_to: Mapped[int] = mapped_column(Integer, default=8)
+    per_day: Mapped[int] = mapped_column(Integer, default=3)
+    sent: Mapped[list] = mapped_column(JSON, default=list)  # times of the last day's alerts
+    told_until: Mapped[datetime] = mapped_column(DateTime)  # debriefs written before this have been dealt with
+    # Email is opt-in, and nothing is sent to an address until its owner has opened the confirmation link.
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    email_every: Mapped[str] = mapped_column(String(8), default="week")  # day|week
+    email_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    email_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    emailed_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PushDevice(Base):
+    """A browser or installed app that agreed to alerts for one player."""
+
+    __tablename__ = "push_devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(120))
+    auth: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class BoardMarks(Base):
+    """What a player drew on one game's boards, so it follows the account to every device."""
+
+    __tablename__ = "board_marks"
+
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)  # chosen by the app, e.g. "game:123"
+    data: Mapped[str] = mapped_column(Text)  # empty: cleared, kept so an older device doesn't bring it back
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class ServerKey(Base):
+    """Keys the server makes for itself on first use (the one that signs push messages)."""
+
+    __tablename__ = "server_keys"
+
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
+class TwinReport(Base):
+    """The story of one month. Written once, after the month is over."""
+
+    __tablename__ = "twin_reports"
+    __table_args__ = (UniqueConstraint("player_id", "month", name="uq_twin_reports_month"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    month: Mapped[str] = mapped_column(String(7))  # 2026-12
     created_at: Mapped[datetime] = mapped_column(DateTime)
     data: Mapped[dict] = mapped_column(JSON)

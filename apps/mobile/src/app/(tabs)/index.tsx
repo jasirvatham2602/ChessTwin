@@ -7,6 +7,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { TwinStatus } from '@/components/ChessPrint';
 import { Daily, Insights } from '@/components/Daily';
 import { NewDebrief } from '@/components/DebriefCard';
+import { ReportTeaser } from '@/components/ReportTeaser';
 import { HomeworkCard } from '@/components/HomeworkCard';
 import { LineChart } from '@/components/LineChart';
 import { ListGroup, SignalLine } from '@/components/phone';
@@ -324,6 +325,7 @@ function Dashboard({ player }: { player: Player }) {
       <View style={[styles.row, narrow && styles.stack]}>
         <View style={[{ gap: space(4) }, !narrow && { flex: 1, minWidth: 0 }]}>
           <NewDebrief username={player.handle} />
+          <ReportTeaser username={player.handle} />
           <HomeworkCard username={player.handle} />
           <Daily key={player.handle} username={player.handle} />
           {!narrow && <Insights username={player.handle} stacked={false} />}
@@ -362,6 +364,7 @@ function PhoneHome({ player }: { player: Player }) {
     <Screen range title={`${greeting()}, ${player.display_name}.`}>
       <StatusBanner player={player} />
       <NewDebrief username={player.handle} />
+          <ReportTeaser username={player.handle} />
       <HomeworkCard username={player.handle} />
       <Daily key={player.handle} username={player.handle} />
       <TwinStatus username={player.handle} trained={trained} stacked />

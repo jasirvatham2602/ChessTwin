@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import { Board } from '@/components/Board';
+import { PenBar, useMarks } from '@/components/BoardMarks';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
 import { ClockBars, Fit, winChance, WinGraph } from '@/components/play/charts';
 import { day, ENDED, RESULT, secs } from '@/components/play/format';
@@ -110,6 +111,7 @@ function Replay({ game, username, onAnalyze, starting, startError }: { game: Twi
   const current: TwinGameMove | undefined = moves[ply - 1];
   const next: TwinGameMove | undefined = moves[ply];
   const fen = current?.fen_after ?? game.start_fen ?? START_FEN;
+  const marks = useMarks(fen, `${username}:twin-${game.id}`);
   const best = done && showBest ? next?.best_uci : null;
   const arrows = useMemo(() => (best ? [{ from: best.slice(0, 2), to: best.slice(2, 4), color: colors.info }] : []), [best]);
   const turning = game.analysis.turning_point_ply;
@@ -122,7 +124,7 @@ function Replay({ game, username, onAnalyze, starting, startError }: { game: Twi
         const size = Math.floor(Math.min(w, 520) / 8) * 8;
         return (
           <View style={{ width: size, alignSelf: 'center', gap: space(2) }}>
-            <Board fen={fen} size={size} orientation={game.color} lastMove={current?.uci ?? null} arrows={arrows} explain />
+            <Board fen={fen} size={size} orientation={game.color} lastMove={current?.uci ?? null} arrows={arrows} explain marks={marks} />
             <View style={styles.nav}>
               <Nav icon="chevrons-left" label="First position" onPress={() => go(0)} disabled={ply === 0} />
               <Nav icon="chevron-left" label="Previous move" onPress={() => go(ply - 1)} disabled={ply === 0} />
@@ -132,6 +134,7 @@ function Replay({ game, username, onAnalyze, starting, startError }: { game: Twi
               <Nav icon="chevron-right" label="Next move" onPress={() => go(ply + 1)} disabled={ply === n} />
               <Nav icon="chevrons-right" label="Last position" onPress={() => go(n)} disabled={ply === n} />
             </View>
+            <PenBar marks={marks} />
           </View>
         );
       }}

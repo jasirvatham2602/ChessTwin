@@ -515,6 +515,11 @@ def _evolution(session: Session, player: Player, games: list, versus: str) -> di
     new, old, reason = _split(games, versus)
     if reason:
         return {"ready": False, "versus": versus, "reason": reason}
+    return between(session, player, old, new, versus)
+
+
+def between(session: Session, player: Player, old: list, new: list, versus: str = "") -> dict:
+    """How the style in two sets of measured games differs, and which differences pass the checks."""
     a, b = Sample(session, old, 1), Sample(session, new, 2)
     diff, boot = b.region - a.region, b.boot - a.boot
     ok = [i for i in range(6) if np.isfinite(diff[i])]

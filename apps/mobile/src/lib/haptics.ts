@@ -16,11 +16,14 @@ export function setVibration(value: boolean) {
   if (value) buzz('move');
 }
 
-/** A light touch for a move, a firmer one for a capture or check, and a pattern when something ends or goes wrong. */
-export function buzz(kind: 'move' | 'capture' | 'good' | 'bad') {
+/**
+ * A light touch for a move, a firmer one for a capture or check, and a pattern when something ends or goes wrong. `tick`:
+ * turning a page or drawing; `soft`: a piece slides back; `warn`: the clock is low. One touch for one action, never two.
+ */
+export function buzz(kind: 'move' | 'capture' | 'good' | 'bad' | 'tick' | 'soft' | 'warn') {
   if (!on || !CAN_VIBRATE) return;
   if (Platform.OS === 'web') {
-    navigator.vibrate({ move: 12, capture: 28, good: [18, 60, 18], bad: [45, 50, 45] }[kind]);
+    navigator.vibrate({ move: 12, capture: 28, good: [18, 60, 18], bad: [45, 50, 45], tick: 6, soft: 8, warn: [30, 80, 30] }[kind]);
     return;
   }
   const done =
@@ -28,7 +31,11 @@ export function buzz(kind: 'move' | 'capture' | 'good' | 'bad') {
       ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
       : kind === 'capture'
         ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-        : Haptics.notificationAsync(kind === 'good' ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error);
+        : kind === 'soft'
+          ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft)
+          : kind === 'tick'
+            ? Haptics.selectionAsync()
+            : Haptics.notificationAsync(Haptics.NotificationFeedbackType[kind === 'good' ? 'Success' : kind === 'warn' ? 'Warning' : 'Error']);
   done.catch(() => {});
 }
 

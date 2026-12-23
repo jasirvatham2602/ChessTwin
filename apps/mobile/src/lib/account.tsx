@@ -8,6 +8,7 @@ import { SignIn } from '@/components/SignIn';
 import { Button, ErrorBox } from '@/components/ui';
 import { api, onUnauthorized, type AccountUser, type Session } from './api';
 import { PlayerProvider } from './player';
+import { turnOffPush } from './push';
 import { colors, space } from './theme';
 
 interface AccountState {
@@ -60,6 +61,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
       refresh,
       signedOut,
       signOut: async () => {
+        await turnOffPush().catch(() => {});
         await api.signOut(); // if this fails we are still signed in, and the page says so
         signedOut();
       },
@@ -81,8 +83,8 @@ export function AccountGate({ children }: { children: ReactNode }) {
       </View>
     );
   }
-  // Anyone may read the privacy policy before signing up.
-  if (holding || (session.data.accounts && !user && path !== '/privacy')) {
+  // Anyone may read the privacy policy, play a shared twin or a shared Guess the human.
+  if (holding || (session.data.accounts && !user && path !== '/privacy' && !/^\/[tg]\/./.test(path))) {
     return (
       <SignIn
         session={session.data}

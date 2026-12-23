@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Board } from '@/components/Board';
+import { PenBar, useMarks } from '@/components/BoardMarks';
 import { Hold } from '@/components/Hold';
 import { MoveBoard, type Picked } from '@/components/MoveBoard';
 import { NeedsPlayer } from '@/components/NeedsPlayer';
@@ -130,14 +131,18 @@ function Trainer({ username, e, onBack, onNext }: { username: string; e: Endgame
     back();
     setShown(true);
   };
+  const marks = useMarks(fen);
   const waiting = send.isPending;
   return (
     <View style={{ gap: space(4), flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'flex-start' : 'stretch' }}>
-      {waiting || slipped || solved ? (
-        <Board fen={fen} size={size} orientation={e.color} lastMove={shown ? null : last} arrows={shown && r?.best ? [{ from: r.best.uci.slice(0, 2), to: r.best.uci.slice(2, 4), color: colors.boardGood }] : []} />
-      ) : (
-        <MoveBoard key={fen} fen={fen} size={size} orientation={e.color} lastMove={last} onMove={play} />
-      )}
+      <View style={{ gap: space(3), width: size }}>
+        {waiting || slipped || solved ? (
+          <Board fen={fen} size={size} orientation={e.color} lastMove={shown ? null : last} arrows={shown && r?.best ? [{ from: r.best.uci.slice(0, 2), to: r.best.uci.slice(2, 4), color: colors.boardGood }] : []} marks={marks} />
+        ) : (
+          <MoveBoard key={fen} fen={fen} size={size} orientation={e.color} lastMove={last} onMove={play} marks={marks} />
+        )}
+        <PenBar marks={marks} />
+      </View>
       <Card style={wide ? { flex: 1, minWidth: 280 } : undefined}>
         <View style={{ gap: space(3) }}>
           <View style={{ flexDirection: 'row', gap: space(2), flexWrap: 'wrap' }}>
