@@ -3,6 +3,7 @@ import { PanResponder, Platform, View, type HostInstance } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { buzz } from '@/lib/haptics';
+import { hear } from '@/lib/sound';
 import { describe } from '@/lib/marks';
 import { pieceInfo } from '@/lib/piece-info';
 import { colors } from '@/lib/theme';
@@ -40,6 +41,7 @@ interface Props {
   dots?: string[]; // squares marked with a dot (a ring if a piece stands there), e.g. where the selected piece can go
   check?: string | null; // the square of a king in check
   explain?: boolean; // holding a piece tells what attacks and guards it. Never in a game being played: that would be help.
+  sound?: boolean; // each move that arrives on this board is heard; not for thumbnails and clips
   marks?: Marks; // lets the player draw: right mouse button, a held key, or the pen
   onSquarePress?: (square: string) => void; // makes the board interactive: tap a piece then a square, or drag it
 }
@@ -98,7 +100,7 @@ function parsePlacement(fen: string): (string | null)[][] {
   });
 }
 
-function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], selected, dots, check, explain, marks, onSquarePress }: Props) {
+function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], selected, dots, check, explain, sound, marks, onSquarePress }: Props) {
   const sq = size / 8;
   const grid = parsePlacement(fen);
   const flip = orientation === 'black';
@@ -117,6 +119,9 @@ function BoardImpl({ fen, size, orientation = 'white', lastMove, arrows = [], se
   press.current = onSquarePress;
   const geo = useRef({ sq, flip });
   geo.current = { sq, flip };
+  useEffect(() => {
+    if (sound) hear(fen);
+  }, [sound, fen]);
   const view = useRef<HostInstance>(null);
   const origin = useRef<{ x: number; y: number } | null>(null);
   const dragFrom = useRef<string | null>(null);

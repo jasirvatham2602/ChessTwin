@@ -14,7 +14,7 @@ case $ip in
      echo "Your phone may not be able to connect, and other people might. Your iPhone's hotspot is safer." >&2;;
 esac
 # What a newer version of the app needs and this Mac doesn't have yet.
-if [ ! -d node_modules/expo-camera ] || [ ! -d node_modules/expo-haptics ] || [ ! -d node_modules/qrcode-generator ]; then
+if [ ! -d node_modules/expo-camera ] || [ ! -d node_modules/expo-haptics ] || [ ! -d node_modules/expo-audio ] || [ ! -d node_modules/qrcode-generator ]; then
   echo "Installing the app's new packages. This takes a few minutes the first time."
   npm install --no-audit --no-fund
 fi

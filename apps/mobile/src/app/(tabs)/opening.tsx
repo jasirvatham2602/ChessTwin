@@ -54,7 +54,7 @@ function Page({ o }: { o: OpeningPage }) {
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: space(4), alignItems: 'flex-start' }}>
         <Card style={wide ? undefined : { width: '100%' }}>
           <View style={{ gap: space(3), alignItems: 'center' }}>
-            <Board fen={steps[at].fen} lastMove={steps[at].last} size={size} orientation={o.side} />
+            <Board sound fen={steps[at].fen} lastMove={steps[at].last} size={size} orientation={o.side} />
             <View style={{ flexDirection: 'row', gap: space(2) }}>
               <Button title="Back" kind="secondary" icon="chevron-left" onPress={() => go(at - 1)} disabled={at === 0} />
               <Button title="Next" kind="secondary" icon="chevron-right" onPress={() => go(at + 1)} disabled={at === steps.length - 1} />
@@ -212,7 +212,7 @@ function Quiz({ o, size, wide }: { o: OpeningPage; size: number; wide: boolean }
   return (
     <Card title="The opening is over. What’s your plan?" icon="compass" subtitle={`${o.side === 'white' ? 'White' : 'Black'} to move.`}>
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: space(5), alignItems: wide ? 'flex-start' : 'center' }}>
-        <Board fen={shown.fen} lastMove={shown.last} size={Math.min(size, 340)} orientation={o.side} />
+        <Board sound fen={shown.fen} lastMove={shown.last} size={Math.min(size, 340)} orientation={o.side} />
         <View style={{ flex: 1, gap: space(2), width: wide ? undefined : '100%' }}>
           {options.map((x, i) => {
             const on = pick === i;

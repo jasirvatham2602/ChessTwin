@@ -649,7 +649,7 @@ function PlayTwin({ username, model, vs }: { username: string; model: TwinInfo |
       )}
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: space(5), alignItems: 'flex-start' }}>
         <View style={{ gap: space(3) }}>
-          <Board fen={fen} size={size} orientation={me} lastMove={last} selected={selected} onSquarePress={onSquare} arrows={arrows} marks={marks} />
+          <Board sound fen={fen} size={size} orientation={me} lastMove={last} selected={selected} onSquarePress={onSquare} arrows={arrows} marks={marks} />
           <PenBar marks={marks} width={size} />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), alignItems: 'center' }}>
             <Button title="New game as White" kind="secondary" onPress={() => reset('white')} />

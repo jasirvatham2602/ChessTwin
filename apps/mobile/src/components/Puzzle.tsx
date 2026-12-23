@@ -107,6 +107,7 @@ export function Puzzle({
           arrows={arrows}
           selected={selected}
           marks={marks}
+          sound
           onSquarePress={onSquare}
         />
         <PenBar marks={marks} />

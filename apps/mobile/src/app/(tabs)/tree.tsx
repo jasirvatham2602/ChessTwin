@@ -44,7 +44,7 @@ export default function TreeScreen() {
 
   const board = (
     <View style={{ gap: space(2) }}>
-      <Board fen={fen} size={boardSize} orientation={color} lastMove={path.at(-1)?.uci} arrows={arrows} marks={marks} />
+      <Board sound fen={fen} size={boardSize} orientation={color} lastMove={path.at(-1)?.uci} arrows={arrows} marks={marks} />
       <PenBar marks={marks} width={boardSize} />
       <Text style={[font.mono, { maxWidth: boardSize }]}>{movetext(path) || 'Starting position'}</Text>
       <View style={{ flexDirection: 'row', gap: space(2) }}>
