@@ -123,6 +123,8 @@ const base = (username: string) => `${u(username)}/twin-games`;
 export const playApi = {
   move: (handle: string, body: TwinMoveRequest, signal?: AbortSignal) =>
     request<TwinMove & { think_ms?: number }>(`${u(handle)}/twin/move`, { method: 'POST', body: JSON.stringify(body), signal }),
+  /** Loads the twin, so that its first move comes quickly. */
+  ready: (handle: string, mode: string) => request<void>(`${u(handle)}/twin/ready?mode=${mode}`, { method: 'POST' }),
   save: (username: string, game: NewTwinGame) => request<TwinGame>(base(username), { method: 'POST', body: JSON.stringify(game) }),
   games: (username: string) => request<TwinGameSummary[]>(base(username)),
   game: (username: string, id: number) => request<TwinGame>(`${base(username)}/${id}`),

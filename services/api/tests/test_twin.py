@@ -400,3 +400,44 @@ def test_twin_speed_endpoint(client, session, two_speeds, with_policy, monkeypat
     assert client.get("/players/testplayer/twin").json()["model"]["speed"] == "blitz"
     p = client.post("/players/testplayer/twin/predict", json={"fen": chess.STARTING_FEN, "speed": "rapid"})
     assert p.status_code == 200 and p.json()["moves"]
+
+
+def test_background_work_steps_aside_for_a_move(monkeypatch):
+    import time
+
+    from app.services import calm
+
+    monkeypatch.setattr(calm, "_last", float("-inf"))
+    t = time.monotonic()
+    calm.wait()
+    assert time.monotonic() - t < 0.05 and not calm.busy()
+    monkeypatch.setattr(calm, "QUIET_S", 0.3)
+    with calm.playing():
+        assert calm.busy()
+        calm.wait(0.2)  # never longer than asked
+    assert calm.busy()
+    calm.wait()
+    assert not calm.busy() and 0.45 < time.monotonic() - t < 2
+
+
+def test_captures_are_the_legal_captures_and_promotions():
+    import random
+
+    import chess
+
+    from app.services import blunder
+
+    rng = random.Random(4)
+    seen = 0
+    for _ in range(60):
+        b = chess.Board() if rng.random() < 0.7 else chess.Board("4k3/P5P1/8/3pP3/8/8/p1p5/1N2K2R w K d6 0 1")
+        for _ in range(60):
+            if b.is_game_over():
+                break
+            want = {m for m in b.legal_moves if b.is_capture(m) or m.promotion}
+            got = blunder._captures(b)
+            assert set(got) == want and len(got) == len(want)
+            seen += len(want)
+            assert blunder.material(b) == sum(blunder.VALUE[p.piece_type] * (1 if p.color == b.turn else -1) for p in b.piece_map().values())
+            b.push(rng.choice(list(b.legal_moves)))
+    assert seen > 1000

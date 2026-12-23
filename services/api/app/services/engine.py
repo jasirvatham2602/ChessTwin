@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Game, Move, Player
+from . import calm
 from .insights import rebuild_insights
 from .processing import apply_evals
 
@@ -72,6 +73,7 @@ def evaluate_line(engine: chess.engine.SimpleEngine, sans: list[str], limit: che
             entry["eval"] = 0
             best_next = None
         else:
+            calm.wait(3)
             info = engine.analyse(board, limit)
             entry |= _score(info)
             best_next = _best(info)

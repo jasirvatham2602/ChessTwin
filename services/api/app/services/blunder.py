@@ -16,11 +16,23 @@ MATE = 1000
 
 def material(board: chess.Board) -> int:
     """Material balance from the side to move's point of view."""
-    s = 0
-    for piece in board.piece_map().values():
-        v = VALUE[piece.piece_type]
-        s += v if piece.color == board.turn else -v
-    return s
+    us, them = board.occupied_co[board.turn], board.occupied_co[not board.turn]
+    return (
+        (board.pawns & us).bit_count() - (board.pawns & them).bit_count()
+        + 3 * ((board.knights & us).bit_count() - (board.knights & them).bit_count() + (board.bishops & us).bit_count() - (board.bishops & them).bit_count())
+        + 5 * ((board.rooks & us).bit_count() - (board.rooks & them).bit_count())
+        + 9 * ((board.queens & us).bit_count() - (board.queens & them).bit_count())
+    )
+
+
+def _captures(board: chess.Board) -> list[chess.Move]:
+    """Legal captures and promotions."""
+    out = list(board.generate_legal_captures())
+    last = chess.BB_RANK_8 if board.turn else chess.BB_RANK_1
+    ready = board.pawns & board.occupied_co[board.turn] & (chess.BB_RANK_7 if board.turn else chess.BB_RANK_2)
+    if ready:  # promotions that aren't captures
+        out += board.generate_legal_moves(ready, last & ~board.occupied)
+    return out
 
 
 def _gain(board: chess.Board, move: chess.Move) -> int:
@@ -41,7 +53,7 @@ def qsearch(board: chess.Board, alpha: int = -MATE, beta: int = MATE, depth: int
     if depth == 0 or stand >= beta:
         return stand
     alpha = max(alpha, stand)
-    caps = [m for m in board.legal_moves if board.is_capture(m) or m.promotion]
+    caps = _captures(board)
     caps.sort(key=lambda m: -_gain(board, m))
     for m in caps:
         board.push(m)

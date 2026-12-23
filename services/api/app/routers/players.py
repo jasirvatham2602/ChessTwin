@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
+import chess
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -42,7 +43,7 @@ from ..schemas import (
     TwinMoveIn,
     ValidationOut,
 )
-from ..services import backup
+from ..services import backup, calm
 from ..services import engine as engine_svc
 from ..services import insights as insights_svc
 from ..services import endgames as endgames_svc
@@ -595,7 +596,30 @@ def _custom(model: TwinModel, body: TwinMoveIn) -> TwinModel:
 @router.post("/{username}/twin/move")
 def twin_move(username: str, body: TwinMoveIn, session: DbSession) -> dict:
     """The twin's move in a position, sampled the way the player chooses moves, and how long it thinks about it."""
+    with calm.playing():
+        return _twin_move(session, _player_or_404(session, username), body)
+
+
+@router.post("/{username}/twin/ready", status_code=204)
+def twin_ready(username: str, session: DbSession, mode: str = "like") -> Response:
+    """Loads what this twin's first move needs, while the player is still looking at the board."""
     player = _player_or_404(session, username)
+    with calm.playing():
+        row, rating = _twin_or_generic(session, player)
+        think_svc.habits(session, player)
+        if twin_svc.policy_available():
+            twin_svc.predict(row, chess.STARTING_FEN, rating)
+            if mode == "past":
+                from ..services import spar
+
+                try:
+                    spar.past(session, player)
+                except ValueError:
+                    pass  # said when the game asks for a move
+    return Response(status_code=204)
+
+
+def _twin_move(session: Session, player: Player, body: TwinMoveIn) -> dict:
     row, rating = _twin_or_generic(session, player)
     if row is not None and body.initial_s is not None:  # a timed game: how they play with that much time
         row = twin_svc.at_speed(row, speed_from_time_control(f"{int(body.initial_s)}+{int(body.increment_s or 0)}"))
