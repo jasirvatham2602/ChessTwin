@@ -1,10 +1,12 @@
 # ChessTwin: privacy policy
 
-Last updated: 22 December 2026. The in-app version is under More → Privacy.
+Last updated: 27 December 2026. The in-app version is under More → Privacy.
 
 **What the app stores.** Public game records you ask it to import from Lichess or Chess.com, or PGN you paste: moves, clocks, ratings, results and opening names. From those it stores engine evaluations, the statistics shown in the app, your drill results, after-game debriefs, the openings you choose for your repertoire, tournament folders, homework and notes, your chess twins, the games you play against them (moves, clocks, results, analysis) and your coach chats. A game in progress, one not saved yet, and what you draw on your games are kept on your device. Where nobody signs in, the browser also keeps a copy of the app and of opening pages you have opened, so that they work offline. In the endgame trainer, positions with 5 to 7 pieces are sent to Lichess's public tablebase to look up their result, without your name. If you turn debriefs on, the server asks that site for your finished games every few minutes until you turn them off.
 
 **Accounts.** On servers with accounts, your username, a hashed password and recovery code, and when you signed up are stored. If you use Google, Google's id for your account is stored, and your first name is used once to suggest a username. Your email address is stored only if you ask for debriefs by email. One cookie keeps you signed in. Each account sees only its own players, drills, twins and chats, and what others share with it; whoever runs the server can see what it stores.
+
+**Usage.** On servers with accounts, we store the dates on which your account was used, for up to 12 months, and daily totals such as sign-ups and visits to the front page. We use them to see how many people use ChessTwin and come back. We don't store the pages you view or the time of day, or share this with an analytics company. Deleting your account deletes its dates.
 
 **Whose data.** Games on Lichess and Chess.com are public. You can analyze any player's public games, as those sites' own tools allow. Analysis describes play in games, not a judgment of a person.
 
@@ -16,7 +18,7 @@ Last updated: 22 December 2026. The in-app version is under More → Privacy.
 
 **The coach chat.** If the server has an AI provider configured, your questions, the goals you saved, statistics about the analyzed games and positions from them are sent to that provider (OpenAI) to write answers, and only after you agree in the app. Nothing else is sent. The provider's own privacy terms apply to that data. Your chats are saved so you can return to them; delete any of them on the Coach page.
 
-**Not collected.** No location, contacts, advertising identifiers, analytics or tracking.
+**Not collected.** No location, contacts, advertising identifiers or advertising trackers, and no outside analytics.
 
 **Deleting data.** In the player menu, "Delete this player's data" removes every game, move, finding and twin game stored for that player from the server immediately. Deleting your account (Account page) removes everything in it. After either, the server's backups are replaced with ones made after the deletion, within ten minutes. A chat or a game against a twin deleted on its own can stay in backups until they are replaced, normally within a week of use.
 

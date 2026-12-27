@@ -10,6 +10,7 @@ import { api, onUnauthorized, type AccountUser, type Session } from './api';
 import { PlayerProvider } from './player';
 import { turnOffPush } from './push';
 import { colors, space } from './theme';
+import { useActiveToday } from './usage';
 
 interface AccountState {
   /** The signed-in account, or null on a server without accounts. */
@@ -42,6 +43,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const client = useMemo(newClient, [name]);
 
+  useActiveToday(name);
   const accounts = session.data?.accounts;
   useEffect(() => {
     if (accounts !== undefined) void offlineLessons(!accounts);

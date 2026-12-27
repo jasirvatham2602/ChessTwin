@@ -17,7 +17,7 @@ from ..config import settings
 from ..db import get_open_session, request_user_id
 from ..gate import cookie_header, read_cookie
 from ..models import Player, User
-from ..services import accounts, backup, google
+from ..services import accounts, backup, google, usage
 from ..services.accounts import AccountError
 
 log = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ FLOW_COOKIE = "rc_google"
 
 Db = Annotated[Session, Depends(get_open_session)]
 Text = Annotated[str, Field(min_length=1, max_length=200)]
+Source = Annotated[str | None, Field(max_length=40)]  # where a visitor came from (?from=...), see usage.SOURCES
 
 
 class Limiter:
@@ -58,6 +59,7 @@ class Limiter:
 sign_in_limit = Limiter(8)
 user_limit = Limiter(50)  # per account from everywhere; high, so others can't easily lock someone out
 sign_up_limit = Limiter(8, 3600)
+open_limit = Limiter(20, 24 * 3600)  # front page visits counted per address
 daily_limit: Limiter | None = None  # new accounts per day, everyone together
 
 
@@ -85,6 +87,7 @@ def _signed_in(request: Request, session: Session, user: User, **extra) -> JSONR
     res = JSONResponse({"user": user_out(user), **extra})
     res.headers.append("set-cookie", cookie_header(request.scope, accounts.start_session(session, user)))
     res.headers["cache-control"] = "no-store"
+    usage.signed_in(session, user.id)
     return res
 
 
@@ -101,10 +104,12 @@ def _check_open(session: Session) -> None:
     """A small server has room for only so many accounts."""
     global daily_limit
     if session.scalar(select(func.count(User.id))) >= settings.max_accounts:
+        usage.add(session, "turned_away:full")
         raise HTTPException(503, "This server is full and isn't taking new accounts.")
     if daily_limit is None or daily_limit.limit != settings.max_sign_ups_per_day:
         daily_limit = Limiter(settings.max_sign_ups_per_day, 24 * 3600, "Too many new accounts today. Try again tomorrow.")
     if daily_limit.full("all"):
+        usage.add(session, "turned_away:day")
         raise HTTPException(429, daily_limit.message)
 
 
@@ -117,6 +122,7 @@ class SignUp(BaseModel):
     username: Text
     password: Text
     invite: str | None = Field(default=None, max_length=200)
+    source: Source = None
 
 
 class SignIn(BaseModel):
@@ -133,6 +139,7 @@ class Recover(BaseModel):
 class GoogleStart(BaseModel):
     invite: str | None = Field(default=None, max_length=200)
     link: bool = False
+    source: Source = None
     password: str | None = Field(default=None, max_length=200)  # to link
 
 
@@ -165,6 +172,7 @@ def sign_up(body: SignUp, request: Request, session: Db):
         daily_limit.take("all")  # counted only once there is an account
     except AccountError as exc:
         raise HTTPException(422, str(exc)) from exc
+    usage.add(session, "sign_up", body.source)
     return _signed_in(request, session, user, recovery_code=code)
 
 
@@ -217,7 +225,7 @@ def google_start(body: GoogleStart, request: Request, session: Db):
         if me.google_sub is not None:
             raise HTTPException(422, "Unlink the Google login you have first.")
         link = me.id
-    url, flow = google.begin(invited, link)
+    url, flow = google.begin(invited, link, source=body.source)
     res = JSONResponse({"url": url})
     res.headers.append("set-cookie", cookie_header(request.scope, flow, google.MAX_AGE, FLOW_COOKIE, "/auth/google"))
     return res
@@ -301,12 +309,45 @@ def google_callback(request: Request, session: Db, state: str = "", code: str = 
             daily_limit.take("all")
         except AccountError:
             return back("failed")
+        usage.add(session, "sign_up", flow.get("source"))
     if app:
         signed = google.app_code(user.id, flow["app"])
         return back()  # the browser itself stays signed out
     res = back(new=new)
     res.headers.append("set-cookie", cookie_header(request.scope, accounts.start_session(session, user)))
+    usage.signed_in(session, user.id)
     return res
+
+
+# --- how much the server is used (services/usage.py)
+class Opened(BaseModel):
+    source: Source = None
+
+
+@router.post("/public/opened", dependencies=[Depends(_on)], status_code=204)
+def opened(body: Opened, request: Request, session: Db):
+    """Someone who isn't signed in opened the front page. Adds one to today's total; nothing about them is kept."""
+    try:
+        open_limit.take(_who(request))
+    except HTTPException:
+        return  # one address can't blow up the numbers, and needn't know
+    usage.add(session, "open", body.source)
+
+
+@router.post("/me/active", dependencies=[Depends(_on)])
+def active(request: Request, session: Db):
+    """The account was used today. The app asks again only after `until` (ms)."""
+    usage.used(session, _me(request, session).id)
+    return {"until": int(usage.day_ends().timestamp() * 1000)}
+
+
+@router.get("/me/stats", dependencies=[Depends(_on)])
+def stats(request: Request, response: Response, session: Db):
+    """Totals for the server's owner. For everyone else this page doesn't exist."""
+    if _me(request, session).id != usage.owner_id(session):
+        raise HTTPException(404, "Not found")
+    response.headers["cache-control"] = "no-store"
+    return usage.report(session)
 
 
 # --- managing the account (the gate lets only signed-in people reach /me)

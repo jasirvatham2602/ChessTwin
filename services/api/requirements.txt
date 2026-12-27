@@ -10,3 +10,4 @@ psycopg[binary]>=3.2
 numpy>=1.26
 alembic>=1.13
 cryptography>=42  # phone and laptop alerts (web push)
+tzdata>=2026.1  # time zones, also where the system has none (slim containers)

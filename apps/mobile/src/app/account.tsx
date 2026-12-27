@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 
@@ -76,6 +76,7 @@ export default function Account() {
       )}
       <Card title={user.username} subtitle={[user.has_password && 'Password', user.has_google && 'Google'].filter(Boolean).join(' and ') + ' sign-in'}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+          {session.owner && <Button title="People and numbers" icon="bar-chart-2" onPress={() => router.push('/stats')} />}
           <Button title="Sign out" icon="log-out" kind="secondary" onPress={() => out.mutate()} disabled={out.isPending} />
           <Button title="Sign out everywhere" kind="secondary" onPress={() => everywhere.mutate()} disabled={everywhere.isPending} />
         </View>

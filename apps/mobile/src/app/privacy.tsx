@@ -20,6 +20,10 @@ const SECTIONS: [string, string][] = [
       'One cookie keeps you signed in. Each account sees only its own players, drills, twins and chats, and what others share with it; whoever runs the server can see what it stores.',
   ],
   [
+    'Usage',
+    "On servers with accounts, we store the dates on which your account was used, for up to 12 months, and daily totals such as sign-ups and visits to the front page. We use them to see how many people use ChessTwin and come back. We don't store the pages you view or the time of day, or share this with an analytics company. Deleting your account deletes its dates.",
+  ],
+  [
     'Whose data',
     "Games on Lichess and Chess.com are public. You can analyze any player's public games, the same way those sites' own tools allow. " +
       'Analysis describes play in games; it is not a judgment of a person.',
@@ -33,7 +37,7 @@ const SECTIONS: [string, string][] = [
       'and only after you agree in the app. Nothing else is sent. The provider\'s own privacy terms apply to that data. ' +
       'Your chats are saved so you can return to them; delete any of them on the Coach page.',
   ],
-  ['What is not collected', 'No location, contacts, advertising identifiers, analytics or tracking.'],
+  ['What is not collected', 'No location, contacts, advertising identifiers or advertising trackers, and no outside analytics.'],
   [
     'Deleting data',
     "In the player menu (top left of every page), “Delete this player's data” removes every game, move, finding and twin game stored for that player from the server immediately. " +
@@ -49,7 +53,7 @@ export default function Privacy() {
       <Stack.Screen options={{ title: 'Privacy' }} />
       <Card>
         <Text style={font.title}>Privacy policy</Text>
-        <Text style={[font.small, { marginTop: space(1) }]}>ChessTwin · last updated 22 December 2026</Text>
+        <Text style={[font.small, { marginTop: space(1) }]}>ChessTwin · last updated 27 December 2026</Text>
       </Card>
       {SECTIONS.map(([title, body]) => (
         <Card key={title}>

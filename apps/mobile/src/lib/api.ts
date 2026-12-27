@@ -215,6 +215,8 @@ export interface Session {
   user: AccountUser | null;
   /** Players from before accounts existed are waiting for their owner. */
   claimable?: boolean;
+  /** This account runs the server and may open /stats. */
+  owner?: boolean;
 }
 
 export interface SignedIn {
@@ -878,12 +880,12 @@ export const api = {
     return s;
   },
   signIn: (username: string, password: string) => request<SignedIn>('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
-  signUp: (username: string, password: string, invite?: string) =>
-    request<SignedIn>('/auth/signup', { method: 'POST', body: JSON.stringify({ username, password, invite }) }),
+  signUp: (username: string, password: string, invite?: string, source?: string) =>
+    request<SignedIn>('/auth/signup', { method: 'POST', body: JSON.stringify({ username, password, invite, source }) }),
   recover: (username: string, code: string, password: string) =>
     request<SignedIn>('/auth/recover', { method: 'POST', body: JSON.stringify({ username, code, password }) }),
   signOut: () => request<void>('/auth/logout', { method: 'POST' }),
-  googleStart: (body: { invite?: string; link?: boolean; password?: string }) => request<{ url: string }>('/auth/google/start', { method: 'POST', body: JSON.stringify(body) }),
+  googleStart: (body: { invite?: string; source?: string; link?: boolean; password?: string }) => request<{ url: string }>('/auth/google/start', { method: 'POST', body: JSON.stringify(body) }),
   setPassword: (password: string, current?: string) =>
     request<void>('/me/password', { method: 'POST', body: JSON.stringify({ password, current }) }),
   unlinkGoogle: (password: string) => request<void>('/me/google', { method: 'DELETE', body: JSON.stringify({ password }) }),

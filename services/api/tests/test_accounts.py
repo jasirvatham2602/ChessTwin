@@ -81,7 +81,7 @@ def test_every_route_needs_an_account(site):
     c = site()
     tried = 0
     for method, path in all_routes():
-        if path.startswith("/auth/"):
+        if path.startswith(("/auth/", "/public/")):  # open on purpose
             continue
         r = c.request(method, re.sub(r"\{[^}]+\}", "1", path), json={})
         assert r.status_code == 401, (method, path, r.status_code)

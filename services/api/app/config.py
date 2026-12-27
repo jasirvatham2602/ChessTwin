@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # Ceilings that keep a small open server usable.
     max_accounts: int = 500
     max_sign_ups_per_day: int = 60
+    # The account that may open the private numbers page (/stats), and test accounts to leave out of it (comma-separated).
+    owner: str | None = None
+    stats_ignore: str = ""
     max_running_jobs: int = 3  # imports and analyses, everyone together
     max_total_games: int = 100_000
     max_games_per_user: int = 10_000

@@ -12,7 +12,7 @@ from .gate import AccountGate
 from .routers import account, chat, demo, extras, players, social, twin_games
 from .models import User
 from .services import google
-from .services import backup, jobs, watch
+from .services import backup, jobs, usage, watch
 from .web import WebApp
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -26,6 +26,10 @@ async def lifespan(_app: FastAPI):
     db.run_migrations()  # apply any pending schema migrations
     unfinished = [] if settings.accounts or settings.offline_imports else jobs.interrupted()
     db.mark_interrupted_jobs()
+    if settings.accounts:
+        with db.SessionLocal() as s:
+            usage.remember_owner(s)
+            usage.tidy(s, force=True)
     if saver:
         saver.start()
     backup.current = saver
@@ -81,7 +85,7 @@ def health():
 def session(request: Request, response: Response):
     """How this server handles signing in, and who is signed in."""
     response.headers["cache-control"] = "no-store"
-    out = {"sign_in": SIGN_IN, "accounts": settings.accounts, "google": False, "invite_required": False, "user": None, "claimable": False}
+    out = {"sign_in": SIGN_IN, "accounts": settings.accounts, "google": False, "invite_required": False, "user": None, "claimable": False, "owner": False}
     if settings.accounts:
         out |= {"google": google.enabled(), "invite_required": settings.invite_only}
         if (uid := request.scope.get("user_id")) is not None:
@@ -89,6 +93,7 @@ def session(request: Request, response: Response):
                 if user := s.get(User, uid):
                     out["user"] = account.user_out(user)
                     out["claimable"] = account.claimable(s)
+                    out["owner"] = user.id == usage.owner_id(s)
     return out
 
 
