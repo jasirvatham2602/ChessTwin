@@ -537,7 +537,7 @@ def test_adopts_a_database_from_before_twin_games(tmp_path):
     con.execute("DROP TABLE twin_games")
     con.execute("DROP TABLE game_traits")
     for later in ("self_predictions", "twin_versions", "endgame_attempts", "coach_goals", "game_debriefs", "arena_events", "tournament_folders", "students",
-                  "quick_codes", "guest_games", "guess_answers", "shares", "friendships", "blocks", "alert_settings", "push_devices", "server_keys", "twin_reports", "board_marks"):
+                  "quick_codes", "guest_games", "guess_answers", "shares", "friendships", "blocks", "alert_settings", "push_devices", "server_keys", "twin_reports", "board_marks", "activity_days", "daily_counts"):
         con.execute(f"DROP TABLE {later}")
     con.execute("ALTER TABLE players DROP COLUMN speeds")
     con.execute("ALTER TABLE players DROP COLUMN watch")
@@ -550,7 +550,7 @@ def test_adopts_a_database_from_before_twin_games(tmp_path):
     run_migrations(url)
     con = sqlite3.connect(db)
     assert con.execute("SELECT count(*) FROM twin_games").fetchone() == (0,)
-    assert con.execute("SELECT version_num FROM alembic_version").fetchone() == ("b2f6c9d1e480",)
+    assert con.execute("SELECT version_num FROM alembic_version").fetchone() == ("c7e1a4d9b350",)
 
 
 def test_checkmate_overrides_stale_engine_evaluation():

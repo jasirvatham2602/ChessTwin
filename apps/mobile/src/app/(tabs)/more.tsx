@@ -12,7 +12,7 @@ import { space } from '@/lib/theme';
 
 /** Everything that isn't in the phone bar. (The desktop sidebar lists these pages itself.) */
 export default function More() {
-  const { user } = useAccount();
+  const { user, session } = useAccount();
   return (
     <Screen wide={false} title="More">
       <ListGroup title="Your chess">
@@ -49,6 +49,7 @@ export default function More() {
       {!user && <TakeAway />}
       <ListGroup title="Settings">
         {user && <ListRow first icon="settings" title="Account" body={`Signed in as ${user.username}`} onPress={() => router.push('/account')} />}
+        {session.owner && <ListRow icon="bar-chart-2" title="People and numbers" body="How many use this server and come back" onPress={() => router.push('/stats')} />}
         <ListRow first={!user} icon="shield" title="Privacy" body="How your data is handled" onPress={() => router.push('/privacy')} />
       </ListGroup>
     </Screen>

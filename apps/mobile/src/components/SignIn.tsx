@@ -11,6 +11,7 @@ import { Button, Card, ErrorBox, Icon, Segmented } from '@/components/ui';
 import { api, type Session } from '@/lib/api';
 import { GOOGLE_IN_APP, googleInApp, NEEDS_BUILD } from '@/lib/google-app';
 import { colors, font, radius, space, sans } from '@/lib/theme';
+import { cameFrom, useOpened } from '@/lib/usage';
 
 type Mode = 'in' | 'up' | 'recover';
 
@@ -54,7 +55,7 @@ export function SignIn({ session, onHold, onDone }: { session: Session; onHold: 
       mode === 'in'
         ? api.signIn(username, password)
         : mode === 'up'
-          ? api.signUp(username, password, invite || undefined)
+          ? api.signUp(username, password, invite || undefined, cameFrom)
           : api.recover(username, code, password),
     onSuccess: (r) => {
       if (!r.recovery_code) return onDone();
@@ -64,13 +65,14 @@ export function SignIn({ session, onHold, onDone }: { session: Session; onHold: 
   });
   const finish = useMutation({ mutationFn: onDone });
   useEffect(clearGoogleProblem, []);
+  useOpened(session.user === null && problem === null); // not when coming back from Google
   const google = useMutation({
     mutationFn: async () => {
       if (GOOGLE_IN_APP) {
         if ((await googleInApp()) === 'done') await onDone();
         return;
       }
-      window.location.assign((await api.googleStart({ invite: mode === 'up' ? invite || undefined : undefined })).url);
+      window.location.assign((await api.googleStart({ invite: mode === 'up' ? invite || undefined : undefined, source: cameFrom })).url);
     },
   });
 

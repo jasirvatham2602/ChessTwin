@@ -60,6 +60,9 @@ alert under **Cost Management → Budgets** ($15 a month).
 - **Accounts:** anyone can sign up (at most 60 a day and 500 in all: `CHESSAPP_MAX_SIGN_UPS_PER_DAY`,
   `CHESSAPP_MAX_ACCOUNTS`), and each account's players, drills, twins and chats are private to it. Everyone shares one CPU, so
   imports and analyses are limited to 3 at a time (`CHESSAPP_MAX_RUNNING_JOBS`).
+- **How many people use it:** set `CHESSAPP_OWNER` to your username and restart; **People and numbers** then appears on your Account
+  page (`/stats`). It shows totals only. To leave out test accounts, list their usernames in `CHESSAPP_STATS_IGNORE`, with commas.
+  Share the site as `/?from=reddit` to count its visitors separately (the known names are in `app/services/usage.py`).
 - **Players from before accounts:** sign in, open **Account**, and enter the old site password to move them to your account.
 - **Invite-only instead:** set `CHESSAPP_INVITE_ONLY=1`; the site password (`CHESSAPP_SITE_PASSWORD_HASH`) is then the invite code. To
   change it, in `services/api` on your Mac with the virtual environment active, run `python -m app.auth`, type the new

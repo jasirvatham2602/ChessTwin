@@ -44,7 +44,7 @@ def _sign(body: str) -> str:
     return _b64(hmac.digest(settings.session_secret.encode(), f"google|{body}".encode(), "sha256"))
 
 
-def begin(invited: bool, link_user_id: int | None, app: str | None = None) -> tuple[str, str]:
+def begin(invited: bool, link_user_id: int | None, app: str | None = None, source: str | None = None) -> tuple[str, str]:
     """(where to send the browser, a signed cookie that ties the answer to this browser)."""
     flow = {
         "state": secrets.token_urlsafe(24),
@@ -53,6 +53,7 @@ def begin(invited: bool, link_user_id: int | None, app: str | None = None) -> tu
         "invited": invited,
         "link": link_user_id,
         "app": app,  # the phone app's challenge: the answer goes back to it as a one-time code
+        "source": source,  # where the visitor came from, for the daily totals
         "exp": int(time.time()) + MAX_AGE,
     }
     body = _b64(json.dumps(flow).encode())
