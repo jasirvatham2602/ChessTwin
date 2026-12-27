@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import Game, Player
+from ..models import Game, Player, TwinModel
 from . import chesscom, lichess
 from .handles import parse_handle
 from .insights import rebuild_insights
@@ -123,7 +123,7 @@ def run_import(
             perf_types=perf_types,
         )
         before = player.latest_game_ms
-        import_games(session, player, games)
+        stored, _ = import_games(session, player, games)
         if older and perf_types:  # only some speeds were fetched, so newer games at the others may still be missing
             player.latest_game_ms = before
         rebuild_insights(session, player)
@@ -135,7 +135,8 @@ def run_import(
         elif _twin_possible():
             from . import twin
 
-            twin.enqueue(player.id)
+            if stored or _twin_behind(session, player):  # opening the app syncs: with nothing new, there is nothing to learn
+                twin.enqueue(player.id)
         _analyze_new(session_factory, session, player)
     except Exception as exc:  # report any failure on the player row for the app to show
         session.rollback()
@@ -168,6 +169,17 @@ def _twin_possible() -> bool:
     from . import twin
 
     return twin.policy_available()
+
+
+def _twin_behind(session: Session, player: Player) -> bool:
+    """No twin yet, one from another base network, or one that missed games (the server restarted during its training)."""
+    from . import twin
+
+    row = session.scalar(select(TwinModel).where(TwinModel.player_id == player.id))
+    if row is None or row.base_model != twin.base_name():
+        return True
+    newest = session.scalar(select(func.max(Game.played_at)).where(Game.player_id == player.id))
+    return newest is not None and newest > row.trained_at
 
 
 def _refresh_twin(session: Session, player: Player) -> None:

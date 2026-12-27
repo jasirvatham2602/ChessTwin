@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..models import ArenaEvent, Player, TwinModel
-from . import engine, twin
+from . import calm, engine, twin
 from .importer import find_player
 from .study import _now
 
@@ -215,6 +215,7 @@ def play(white: TwinModel, black: TwinModel, opening: list[str], seed: int, stop
     watch.update(moves=sans, evals=evals)
 
     def put(move: chess.Move) -> int:
+        calm.pause()
         san = board.san(move)
         board.push(move)
         cp, mate = _value(board)
@@ -259,6 +260,11 @@ def evaluate(session: Session, e: ArenaEvent, k: int) -> list:
 
 
 def _work(factory, event_id: int) -> None:
+    with calm.background():
+        _play_all(factory, event_id)
+
+
+def _play_all(factory, event_id: int) -> None:
     session = factory()
     try:
         e = session.get(ArenaEvent, event_id)

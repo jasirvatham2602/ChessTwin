@@ -6,7 +6,7 @@
 
 **A neural network that learns to play chess like you, and an honest look at how you really play.**
 
-[**Try it live**](https://repertoire-coach-ji.azurewebsites.net) · [How it works](docs/HOW_IT_WORKS.md) · [Run it yourself](docs/DEVELOPMENT.md) · [Privacy](docs/PRIVACY.md)
+[**Try it live**](https://chesstwin.app) · [How it works](docs/HOW_IT_WORKS.md) · [Run it yourself](docs/DEVELOPMENT.md) · [Privacy](docs/PRIVACY.md)
 
 [![CI](https://github.com/jasirvatham2602/ChessTwin/actions/workflows/ci.yml/badge.svg)](https://github.com/jasirvatham2602/ChessTwin/actions/workflows/ci.yml)
 
