@@ -17,7 +17,7 @@ from ..config import settings
 from ..db import get_open_session, request_user_id
 from ..gate import cookie_header, read_cookie
 from ..models import Player, User
-from ..services import accounts, backup, google, usage
+from ..services import accounts, backup, google, people, usage
 from ..services.accounts import AccountError
 
 log = logging.getLogger(__name__)
@@ -344,10 +344,30 @@ def active(request: Request, session: Db):
 @router.get("/me/stats", dependencies=[Depends(_on)])
 def stats(request: Request, response: Response, session: Db):
     """Totals for the server's owner. For everyone else this page doesn't exist."""
+    _owner_only(request, response, session)
+    return usage.report(session)
+
+
+def _owner_only(request: Request, response: Response, session: Session) -> None:
     if _me(request, session).id != usage.owner_id(session):
         raise HTTPException(404, "Not found")
     response.headers["cache-control"] = "no-store"
-    return usage.report(session)
+
+
+@router.get("/me/stats/people", dependencies=[Depends(_on)])
+def people_list(request: Request, response: Response, session: Db):
+    """The owner's list of accounts: their chess player, when they were last here and what they mostly use."""
+    _owner_only(request, response, session)
+    return people.everyone(session)
+
+
+@router.get("/me/stats/people/{user_id}", dependencies=[Depends(_on)])
+def person(user_id: int, request: Request, response: Response, session: Db):
+    """What one account used, day by day. Never what they wrote."""
+    _owner_only(request, response, session)
+    if (out := people.one(session, user_id)) is None:
+        raise HTTPException(404, "Not found")
+    return out
 
 
 # --- managing the account (the gate lets only signed-in people reach /me)

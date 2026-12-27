@@ -1,16 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
-import { ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import { DayBars } from '@/components/DayBars';
-import { Card, Empty, ErrorBox, Loading, Screen } from '@/components/ui';
+import { PeopleList, PersonCard } from '@/components/People';
+import { Card, Empty, ErrorBox, Loading, Screen, Segmented } from '@/components/ui';
 import { useAccount } from '@/lib/account';
-import { colors, font, radius, space } from '@/lib/theme';
-import { stats, type Returned } from '@/lib/usage';
+import { colors, font, radius, space, WIDE } from '@/lib/theme';
+import { day, stats, type Returned } from '@/lib/usage';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// By hand: new Date('2026-12-27') is midnight UTC, which is the day before in America.
-const day = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`;
 const back = (r: Returned) => (r.pct === null ? 'Too early' : `${r.pct}% (${r.returned} of ${r.of})`);
 
 function Tile({ label, value, note }: { label: string; value: string | number; note?: string }) {
@@ -44,11 +43,20 @@ function Table({ head, rows, first = 140 }: { head: string[]; rows: (string | nu
   );
 }
 
-/** How many people use the server and come back. Only for its owner; the server refuses everyone else. */
+type Which = 'overview' | 'people';
+const VIEWS: { label: string; value: Which }[] = [
+  { label: 'Overview', value: 'overview' },
+  { label: 'People', value: 'people' },
+];
+
+/** How many people use the server and come back, and what each of them uses. Only for its owner; the server refuses everyone else. */
 export default function Numbers() {
   const { session } = useAccount();
-  const q = useQuery({ queryKey: ['stats'], queryFn: stats, enabled: !!session.owner });
+  const q = useQuery({ queryKey: ['stats', 'totals'], queryFn: stats, enabled: !!session.owner });
   const s = q.data;
+  const [view, setView] = useState<Which>('overview');
+  const [open, setOpen] = useState<number | null>(null);
+  const narrow = useWindowDimensions().width < WIDE;
   if (!session.owner) {
     return (
       <Screen wide={false} topBar={false} back>
@@ -57,9 +65,27 @@ export default function Numbers() {
       </Screen>
     );
   }
+  if (view === 'people' && open !== null && narrow) {
+    return (
+      <Screen key="person" topBar={false}>
+        <Stack.Screen options={{ title: 'People' }} />
+        <PersonCard id={open} onClose={() => setOpen(null)} />
+      </Screen>
+    );
+  }
+  if (view === 'people') {
+    return (
+      <Screen key="people" topBar={false} back title="People" subtitle="Private to you. Shows what people used, never what they wrote.">
+        <Stack.Screen options={{ title: 'People' }} />
+        <Segmented options={VIEWS} value={view} onChange={setView} />
+        <PeopleList open={open} setOpen={setOpen} />
+      </Screen>
+    );
+  }
   return (
     <Screen wide={false} topBar={false} back title="People" subtitle={s && `Totals only. Your own and test accounts are left out. Counting since ${day(s.since)}.`}>
       <Stack.Screen options={{ title: 'People' }} />
+      <Segmented options={VIEWS} value={view} onChange={setView} />
       {q.isPending && <Loading />}
       {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
       {s && (
