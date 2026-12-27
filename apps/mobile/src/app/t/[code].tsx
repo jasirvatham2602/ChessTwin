@@ -14,6 +14,7 @@ import { useAccount } from '@/lib/account';
 import { ApiError, type Color } from '@/lib/api';
 import { guest, type GuestGame, type OpenTwin } from '@/lib/api-social';
 import { buzz, buzzMove } from '@/lib/haptics';
+import { playSound } from '@/lib/sound';
 import { loadItem, saveItem } from '@/lib/storage';
 import { colors, font, serif, space } from '@/lib/theme';
 
@@ -186,7 +187,10 @@ function Play({ first, twin, code, onAgain }: { first: GuestGame & { token: stri
         const next = await guest.move(first.token, g.moves.length, m.uci);
         await new Promise((r) => setTimeout(r, Math.max(0, THINK_MS - (Date.now() - from))));
         if (!live.current) return;
-        if (next.result) buzz(next.result === 'win' ? 'good' : 'bad');
+        if (next.result) {
+          buzz(next.result === 'win' ? 'good' : 'bad');
+          playSound('end');
+        }
         else buzzMove('');
         setG(next);
         setGot(Date.now());
@@ -223,6 +227,7 @@ function Play({ first, twin, code, onAgain }: { first: GuestGame & { token: stri
     if (ticking && left != null && left < 10_000 && left > 0 && !low.current) {
       low.current = true;
       buzz('warn');
+      playSound('low');
     }
   }, [ticking, left]);
   const out = ticking && left === 0;
@@ -231,7 +236,10 @@ function Play({ first, twin, code, onAgain }: { first: GuestGame & { token: stri
     const ask = () =>
       guest.state(first.token).then((s) => {
         if (!live.current) return;
-        if (s.result) buzz('bad');
+        if (s.result) {
+          buzz('bad');
+          playSound('end');
+        }
         setG(s);
         setGot(Date.now());
       }, () => {});

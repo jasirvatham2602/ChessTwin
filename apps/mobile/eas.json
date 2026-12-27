@@ -6,11 +6,11 @@
   "build": {
     "preview": {
       "distribution": "internal",
-      "env": { "EXPO_PUBLIC_API_URL": "https://repertoire-coach-ji.azurewebsites.net" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://chesstwin.app" }
     },
     "production": {
       "autoIncrement": true,
-      "env": { "EXPO_PUBLIC_API_URL": "https://repertoire-coach-ji.azurewebsites.net" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://chesstwin.app" }
     }
   },
   "submit": {

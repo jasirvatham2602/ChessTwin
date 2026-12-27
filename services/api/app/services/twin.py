@@ -47,7 +47,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Game, Move, Player, TwinModel
-from . import blunder, twin_check
+from . import blunder, calm, twin_check
 from .peer import encode_board, encode_rating
 from .twin_features import N_TRAITS, TRAITS, move_features, phase
 
@@ -115,10 +115,11 @@ def _forward(boards: list[chess.Board], rating: float | np.ndarray) -> list[np.n
     sess = _session(policy_path())
     out = []
     each = np.broadcast_to(np.asarray(rating, dtype=float), (len(boards),))
-    for i in range(0, len(boards), 1024):
-        chunk = boards[i : i + 1024]
+    for i in range(0, len(boards), 128):  # small pieces, so that training can step aside for a game
+        calm.pause()
+        chunk = boards[i : i + 128]
         planes = np.stack([encode_board(b) for b in chunk]).astype(np.float32)
-        (logits,) = sess.run(["logits"], {"planes": planes, "rating": np.stack([encode_rating(r) for r in each[i : i + 1024]])})
+        (logits,) = sess.run(["logits"], {"planes": planes, "rating": np.stack([encode_rating(r) for r in each[i : i + 128]])})
         out += [row[[move_index(m, b.turn) for m in b.legal_moves]] for b, row in zip(chunk, logits, strict=True)]
     return out
 
@@ -144,6 +145,8 @@ def _pack(boards: list[chess.Board], played: list[chess.Move | None], logits: li
     feats = np.zeros((n, width, N_TRAITS), dtype=np.float32)
     target = np.zeros(n, dtype=np.int64)
     for i, (b, ms) in enumerate(zip(boards, moves, strict=True)):
+        if i % 64 == 63:
+            calm.pause()
         ph = phase(b)
         base[i, : len(ms)] = logits[i]
         for j, m in enumerate(ms):
@@ -200,6 +203,7 @@ def _fit(d: _Data, rows: np.ndarray, epochs: int = EPOCHS, seed: int = 0) -> tup
         rows = rng.permutation(rows)
         total = 0.0
         for s in range(0, len(rows), 512):
+            calm.pause()
             r = rows[s : s + 512]
             p = _layer_probs(d, w, r)
             total += float(-np.log(p[np.arange(len(r)), d.target[r]] + 1e-9).sum())
@@ -319,7 +323,9 @@ def _calibrate_safety(boards: list[chess.Board], d: _Data, rows: np.ndarray, pro
     pick = np.sort(rng.choice(len(rows), size=min(SAFETY_SAMPLE, len(rows)), replace=False)) if len(rows) else np.array([], dtype=int)
     played = {"f1": 0, "f3": 0}
     expected = {"f1": 0.0, "f3": 0.0}
-    for k in pick:
+    for done, k in enumerate(pick):
+        if done % 32 == 31:
+            calm.pause()
         i = rows[k]
         n = len(d.moves[i])
         loss = np.array(blunder.losses(boards[i], d.moves[i]))
@@ -339,7 +345,7 @@ def _calibrate_safety(boards: list[chess.Board], d: _Data, rows: np.ndarray, pro
 
 
 def train(session: Session, player: Player) -> TwinModel:
-    with _train_lock:  # training takes several hundred MB: one at a time, others wait their turn
+    with _train_lock, calm.background():  # training takes several hundred MB: one at a time, others wait their turn
         return _train(session, player)
 
 
@@ -468,7 +474,9 @@ def _train(session: Session, player: Player) -> TwinModel:
     levels = ratings_by_speed(session, player)
     by_id = {g.id: g for g in games}
     boards, played, keep, ratings = [], [], [], []
-    for m in rows_db:
+    for done, m in enumerate(rows_db):
+        if done % 256 == 255:
+            calm.pause()
         try:
             board = chess.Board(m.fen_before)
             mv = chess.Move.from_uci(m.uci)

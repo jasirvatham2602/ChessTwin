@@ -352,6 +352,7 @@ function Match({ username, setup, leave }: { username: string; setup: Setup; lea
         orientation={setup.black ? 'black' : 'white'}
         selected={selected}
         onSquarePress={tap}
+        sound
         marks={marks}
         lastMove={last ? last.from + last.to : null}
         dots={selected ? game.moves({ square: selected, verbose: true }).map((m) => m.to) : []}

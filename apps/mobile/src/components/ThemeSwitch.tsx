@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { setVibration, vibrationOn } from '@/lib/haptics';
+import { setSound, soundOn } from '@/lib/sound';
 import { BOARDS, boardChoice, colors, font, setBoard, setTheme, space, THEME_NEEDS_RESTART, themeChoice, type BoardChoice, type ThemeChoice } from '@/lib/theme';
 
 import { Segmented } from './ui';
@@ -42,6 +43,26 @@ export function VibrationSwitch() {
         value={on ? 'on' : 'off'}
         onChange={(v) => {
           setVibration(v === 'on');
+          setOn(v === 'on');
+        }}
+      />
+    </View>
+  );
+}
+
+export function SoundSwitch() {
+  const [on, setOn] = useState(soundOn);
+  return (
+    <View style={{ gap: space(2) }}>
+      <Text style={[font.small, { fontWeight: '600', color: colors.ink }]}>Sound on moves</Text>
+      <Segmented
+        options={[
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ]}
+        value={on ? 'on' : 'off'}
+        onChange={(v) => {
+          setSound(v === 'on');
           setOn(v === 'on');
         }}
       />

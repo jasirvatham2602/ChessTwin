@@ -36,6 +36,7 @@ import {
   type Outcome,
 } from '@/lib/clock';
 import { buzz, buzzMove } from '@/lib/haptics';
+import { playSound } from '@/lib/sound';
 import { usePlayer } from '@/lib/player';
 import { colors, font, radius, space, WIDE } from '@/lib/theme';
 
@@ -148,7 +149,10 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
   const commit = useCallback(
     (next: LiveGame, keep = true) => {
       const was = now.current;
-      if (next.outcome && !was.outcome) buzz(next.outcome.winner === next.color ? 'good' : 'bad');
+      if (next.outcome && !was.outcome) {
+        buzz(next.outcome.winner === next.color ? 'good' : 'bad');
+        playSound('end');
+      }
       else if (next.moves.length > was.moves.length) buzzMove(next.moves[next.moves.length - 1].san);
       now.current = next;
       setG(next);
@@ -197,6 +201,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
     const t = setTimeout(() => {
       warned.current = true;
       buzz('warn');
+      playSound('low');
     }, Math.max(0, at - 10_000 - Date.now()));
     return () => clearTimeout(t);
   }, [g, moved]);
@@ -428,6 +433,7 @@ function Game({ s, username, first, chess, onTakeOver }: { s: string; username: 
       dots={dots}
       check={check}
       marks={marks}
+      sound
       onSquarePress={onSquarePress}
     />
   );

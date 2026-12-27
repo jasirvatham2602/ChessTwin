@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable
 
 from .. import db
+from . import calm
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ def _run() -> None:
 
 def do(work: Callable) -> dict:
     try:
-        with db.SessionLocal() as s:
+        with db.SessionLocal() as s, calm.background():
             work(s)
         return {"state": "done"}
     except CannotDo as exc:

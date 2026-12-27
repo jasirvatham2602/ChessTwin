@@ -3,6 +3,7 @@ from collections import OrderedDict
 from datetime import datetime, UTC
 import io
 import logging
+import threading
 
 import chess
 import chess.engine
@@ -17,6 +18,7 @@ from .features import position_features
 log = logging.getLogger(__name__)
 
 _history = OrderedDict()
+_past_lock = threading.Lock()  # fitted once, however many moves ask for it at the same time
 
 
 def fit_games(session, player, games):
@@ -50,7 +52,8 @@ def past(session, player):
         .where(Game.player_id == player.id).order_by(Game.played_at.desc(), Game.id.desc()).limit(500)).all()[::-1]
     old = games[:len(games)//2]
     key = (player.id, tuple(old))
-    with twin._train_lock:
+    # Not the lock of the training: that takes minutes, and someone is waiting for this twin's first move.
+    with _past_lock:
         if key not in _history:
             _history[key] = fit_games(session, player, old)
             if len(_history) > 8:

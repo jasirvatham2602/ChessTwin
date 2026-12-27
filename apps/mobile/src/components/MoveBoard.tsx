@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 
 import type { Color } from '@/lib/api';
 import { buzz, buzzMove } from '@/lib/haptics';
+import { hear } from '@/lib/sound';
 
 import { Board, type Arrow } from './Board';
 import type { Marks } from './BoardMarks';
@@ -42,6 +43,7 @@ export function MoveBoard({
       const m = new Chess(fen).move({ from: selected, to: sq, promotion: 'q' });
       setSelected(null);
       if (!m.san.includes('#')) buzzMove(m.san); // the end of a game has a touch of its own
+      hear(m.after); // at once, also where the page shows the answer before the move
       onMove!({ uci: m.from + m.to + (m.promotion ?? ''), san: m.san, fen: m.after });
       return;
     }
@@ -59,6 +61,7 @@ export function MoveBoard({
       selected={selected}
       dots={targets}
       explain={explain}
+      sound
       marks={marks}
       onSquarePress={onMove ? onSquare : undefined}
     />

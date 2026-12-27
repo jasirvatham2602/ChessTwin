@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { InstallCard } from '@/components/InstallCard';
 import { TakeAway } from '@/components/MoveData';
 import { ListGroup, ListRow } from '@/components/phone';
-import { BoardSwitch, ThemeSwitch, VibrationSwitch } from '@/components/ThemeSwitch';
+import { BoardSwitch, SoundSwitch, ThemeSwitch, VibrationSwitch } from '@/components/ThemeSwitch';
 import { Card, Screen } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { CAN_VIBRATE } from '@/lib/haptics';
@@ -41,6 +41,7 @@ export default function More() {
         <View style={{ gap: space(5) }}>
           <ThemeSwitch />
           <BoardSwitch />
+          <SoundSwitch />
           {CAN_VIBRATE && <VibrationSwitch />}
         </View>
       </Card>
