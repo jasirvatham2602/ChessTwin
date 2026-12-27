@@ -21,7 +21,7 @@ const SECTIONS: [string, string][] = [
   ],
   [
     'Usage',
-    "On servers with accounts, we store the dates on which your account was used, for up to 12 months, and daily totals such as sign-ups and visits to the front page. We use them to see how many people use ChessTwin and come back. We don't store the pages you view or the time of day, or share this with an analytics company. Deleting your account deletes its dates.",
+    "On servers with accounts, we store the dates on which your account was used, for up to 12 months, and daily totals such as sign-ups and visits to the front page. We use them to see how many people use ChessTwin, what they use and whether they come back. The person who runs the server has a private page that shows, for each account, its username, the chess players it imported, the days it was used and what it was used for each day, such as three games against a twin or two questions to the coach. That page doesn't show what you write to the coach. We don't store the pages you view or the time of day, or share this with an analytics company. Deleting your account deletes its dates.",
   ],
   [
     'Whose data',

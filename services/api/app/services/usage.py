@@ -1,4 +1,4 @@
-"""How many people use this server and come back (for its owner's page, /stats).
+"""How many people use this server and come back (for its owner's page, /stats; who they are is in people.py).
 
 What is kept: the dates on which an account was used, for a year, and daily totals that belong to nobody. No times,
 addresses, pages or devices.
